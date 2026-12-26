@@ -13,6 +13,11 @@ If you are not interested in AI generated work then you are welcome to look away
 
 Current version: **Vixen 1.4.3** (`src/shell-identity.h`).
 
+Vixen 1.4.3 is the unified standalone release: it includes the complete 1.4.2
+standalone feature set (dynamic aspect-aware scaling, host hardware detection
+and the GPU acceleration debug toggle) together with the 1.4.3 status-bar,
+brightness-slider and device power/connectivity integration.
+
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
 the **AArch64** target hardware. The device build uses the exact same source
 files and build script as desktop builds, so debugging and feature development
