@@ -10,6 +10,7 @@ the MIT license in [LICENSE](LICENSE).
   project-specific additions.
 - Runtime dependencies are separate works under their own licenses: Qt 6
   (LGPLv3/GPLv3/commercial depending on module), Qt Wayland Compositor, Qt
-  Virtual Keyboard, and — on the Meizu/YMP-A1 target — libhybris, Wayland,
-  PipeWire, WirePlumber, BlueZ, NetworkManager and the device firmware/Mali
-  drivers. No proprietary vendor binaries are included in this repository.
+  Virtual Keyboard, GStreamer, TagLib, GTK3/WebKit2GTK/PyGObject for Browser,
+  and — on the Meizu/YMP-A1 target — libhybris, Wayland, PipeWire,
+  WirePlumber, BlueZ, NetworkManager and the device firmware/Mali drivers. No
+  proprietary vendor binaries are included in this repository.

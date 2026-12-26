@@ -2,9 +2,10 @@
 
 Vixen is a mobile Qt 6 Quick / Qt Wayland Compositor shell that was originally
 made for a Chinese android based media player (YMP-A1). This repository 
-distributes the **shell itself** - compositor host, QML desktop UI,
-themes, icons, wallpapers, virtual-keyboard style and optional app launchers -
-as a standalone, fully open-source project.
+distributes the **shell and its bundled applications** - compositor host, QML
+desktop UI, Music, Files, Settings, Terminal, Notes, Browser, themes, icons,
+wallpapers and virtual-keyboard style - as a standalone, fully open-source
+project.
 
 **HUGE DISCLAIMER**
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
@@ -37,9 +38,15 @@ stay in one tree with no device-only fork.
     the executable, standard `/sys/class/backlight/*` and
     `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
     graceful no-ops when device hardware or desktop services are absent.
-- Optional app binaries dropped into `<data-dir>/apps/` are launched with the
-  historical `/opt/nura-qt/apps/...` command lines rewritten to the resolved
-  data directory automatically.
+- Bundled apps are built together with the shell and staged into
+  `<data-dir>/apps/`: Music (GStreamer + TagLib), Files, Settings, Terminal,
+  Notes (Qt 6 Quick + Wayland), and Browser (Python/GTK3/WebKit2GTK wrapper
+  and script). App QML and shared helpers resolve from the same data directory;
+  Settings wallpaper/theme assets and Browser settings follow the same
+  portable fallback paths as the shell.
+- Additional compatible app binaries dropped into `<data-dir>/apps/` are
+  launched with the historical `/opt/nura-qt/apps/...` command lines rewritten
+  to the resolved data directory automatically.
 
 ## Screenshots
 Home screen                |  Quick settings           |  Settings
@@ -69,11 +76,13 @@ Browser                    |  Notes                    |  Terminal
 | `src/shell-identity.h` | Shell name/version (`Vixen 1.4.0`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/NuraMotion.js`, `qml/NuraContextTransition.qml` | Shared motion contract and context-menu transition helper. |
+| `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
+| `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
 | `qml/QtQuick/VirtualKeyboard/Styles/nura/` | Custom Nura virtual-keyboard style (themed live). |
 | `assets/icons/` | SVG icon set, including light-theme accent variants. |
 | `assets/wallpapers/` | Built-in SVG wallpapers. |
 | `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
-| `apps/` | Optional app drop-in directory + protocol note. |
+| `apps/` | Note about the bundled apps and optional additional drop-ins. |
 | `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
 | `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`. |
 
@@ -81,15 +90,23 @@ Browser                    |  Notes                    |  Terminal
 
 Requirements on the build host:
 
-- Linux with a C++17 compiler, `make`-free direct compile (only `build.sh`),
-  `pkg-config`, and Qt 6 `moc`.
+- Linux with a C++17 compiler, `pkg-config`, and Qt 6 `moc` (no CMake/make
+  needed; `build.sh` invokes the compiler directly).
 - Qt 6 development modules: `Qt6Core`, `Qt6Gui`, `Qt6Qml`, `Qt6Quick`,
   `Qt6DBus`, and runtime QML modules `QtQuick.Controls`, `QtQuick.Effects`,
   `QtWayland.Compositor` (+ `XdgShell`), `QtQuick.VirtualKeyboard`.
+- Music additionally needs GStreamer 1.0, GLib/GObject and TagLib development
+  packages (`pkg-config`: `gstreamer-1.0 gobject-2.0 glib-2.0 taglib`).
+- Browser needs runtime Python 3 + PyGObject + GTK3 + WebKit2GTK 4.1 (no
+  compile step; included as a launcher + Python script).
 - On Arch Linux for example: `qt6-base qt6-declarative qt6-wayland
-  qt6-virtualkeyboard qt6-svg qt6-shadertools` (plus base dev tools).
+  qt6-virtualkeyboard qt6-svg qt6-shadertools gstreamer taglib` (plus base dev
+  tools).
 - On Debian/Ubuntu: Qt 6 development packages for base, declarative, wayland,
-  virtualkeyboard and shaders, plus `pkg-config` and `g++`.
+  virtualkeyboard and shaders, `libgstreamer1.0-dev`,
+  `libgstreamer-plugins-base1.0-dev`, `libglib2.0-dev`, `libtag1-dev`,
+  `pkg-config` and `g++`; Browser runtime packages `python3-gi`,
+  `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1`.
 
 Build and stage for the host architecture:
 
@@ -108,7 +125,8 @@ The script produces:
 ```text
 build/<arch>/moc_nurasystem.cpp      generated Qt meta-object source
 dist/<arch>/bin/nura-shell           shell executable
-dist/<arch>/share/nura-vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/, apps/)
+dist/<arch>/share/nura-vixen/apps/   bundled app binaries + QML + Browser scripts
+dist/<arch>/share/nura-vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/)
 ```
 
 `--clean` removes previous `build/<arch>` and `dist/<arch>` first;
@@ -141,8 +159,10 @@ device fork are needed. For a normal update:
 
 ```sh
 ./build.sh --arch aarch64
-# copy binary, headers/sources and shell QML to the device
+# copy shell + bundled app binaries and QML/scripts to the device
 scp dist/aarch64/bin/nura-shell root@<device>:/opt/nura-qt/nura-shell.new
+scp dist/aarch64/share/nura-vixen/apps/nura-* root@<device>:/opt/nura-qt/apps/
+scp dist/aarch64/share/nura-vixen/apps/*.qml root@<device>:/opt/nura-qt/apps/
 scp src/main.cpp src/nurasystem.cpp src/nurasystem.h src/nura-paths.h \
     src/nura-theme.h src/shell-identity.h root@<device>:/opt/nura-qt/src/
 scp qml/shell.qml root@<device>:/opt/nura-qt/shell.qml
@@ -181,7 +201,8 @@ existing Qt EGLFS/libhybris environment, so deploying the AArch64 binary to
 `/opt/nura-qt/nura-shell` is identical to the existing workflow. On a desktop
 choose an appropriate `QT_QPA_PLATFORM` for your session (for example
 `wayland`, `xcb`, `eglfs`, or `offscreen` for a headless smoke test). The shell
-creates the nested Wayland socket `wayland-nura` for its client apps.
+creates the nested Wayland socket `wayland-nura` for its client apps, and the
+bundled apps are found automatically in `<data-dir>/apps/`.
 
 Optional environment overrides (useful for tests and desktop setups):
 
@@ -215,10 +236,14 @@ on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
   and scans `/sys/class/power_supply` for Battery/Mains/USB entries; skips
   Mali/libhybris environment injection; keeps debug/runtime/log files in
   user-writable XDG runtime locations; starts without `/dev/fb0` or raw boot
-  splash; app binaries are optional.
-- **App compatibility:** the `org.nura.App.<id>` D-Bus/`org.nura.Shell`
-  contracts are unchanged. Apps live in `<data-dir>/apps/` (on device
-  `/opt/nura-qt/apps/`); see `docs/APPS.md` and `apps/README.md`.
+  splash; bundled apps use the same data-dir resolution and run without device
+  hardware (Music library roots include the user's home, Files starts at the
+  user's home, Browser inherits the system GL stack).
+- **App compatibility:** the bundled apps (Music, Files, Settings, Terminal,
+  Notes, Browser) are built/staged into `<data-dir>/apps/` (on device
+  `/opt/nura-qt/apps/`) and use the same portable data-dir resolution for QML
+  and assets. The `org.nura.App.<id>` D-Bus/`org.nura.Shell` contracts are
+  unchanged; see `docs/APPS.md` and `apps/README.md`.
 
 ## Documentation and code comments
 

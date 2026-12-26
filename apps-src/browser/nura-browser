@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Vixen browser launcher.
+# On YMP-A1, uses libhybris/Mali EGL and GTK GLES; on generic Linux, inherits
+# the system Mesa/EGL environment. Works from /opt/nura-qt/apps or a staged
+# standalone data directory.
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+DATA_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
+export NURA_DATA_DIR="${NURA_DATA_DIR:-$DATA_ROOT}"
+if [ -d /opt/mali/lib ]; then
+    export LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib
+    export HYBRIS_LINKER_DIR=/opt/mali/lib/libhybris/linker
+    export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/vendor/lib64:/vendor/lib64/egl:/system/lib64/egl:/odm/lib64
+    export HYBRIS_ANDROID_SDK_VERSION=30
+    export HYBRIS_EGLPLATFORM=wayland
+    # Resolve GL entry points directly in Mali instead of Android's
+    # libGLESv2.so shim (whose bionic-TLS slot access is unsafe on musl threads).
+    export LIBGLESV2=/vendor/lib64/egl/libGLES_mali.so
+    # Mali is OpenGL ES only; tell GTK/GDK to use a GLES context.
+    export GDK_GL=gles
+fi
+export GDK_BACKEND=wayland
+export GTK_IM_MODULE=wayland
+export NO_AT_BRIDGE=1
+export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+exec /usr/bin/python3 "$HERE/nura-browser.py" "$@"
