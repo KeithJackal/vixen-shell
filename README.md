@@ -201,6 +201,11 @@ on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
 
 ## Documentation and code comments
 
+**HUGE DISCLAIMER**
+This project was co-developed using DeepSeek V4.1 Flash 1214!!!
+If you are not interested in AI generated work then you are welcome to look away!
+
+
 - [`docs/README.md`](docs/README.md) — documentation index.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot/session flow, display
   and GPU stack, shell layers, gestures, connectivity, power model.
