@@ -259,7 +259,8 @@ WaylandCompositor {
 
             function openQuickSettings() {
                 root.quickSettingsOpen = true
-                brightnessSlider.value = VixenSystem.brightnessPercent
+                brightnessSlider.value = VixenSystem.screenBrightnessPercent
+                brightnessSlider.shownValue = brightnessSlider.targetValue
             }
 
             function closeQuickSettings() {
@@ -1564,10 +1565,15 @@ WaylandCompositor {
 
                     Item {
                         id: batteryIcon
-                        width: 56
+                        width: 56 + 21 * chargeReveal
                         height: 30
                         readonly property int pct: Math.max(0, Math.min(100, VixenSystem.batteryPercent))
                         readonly property color fg: (pct >= 0 && pct <= 15) ? "#ff6b6b" : root.textSecondaryColor
+                        readonly property bool charging: VixenSystem.batteryStatus.toLowerCase() === "charging"
+                        property real chargeReveal: charging ? 1 : 0
+                        Behavior on chargeReveal {
+                            NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                        }
 
                         Rectangle {
                             id: batteryBody
@@ -1611,6 +1617,21 @@ WaylandCompositor {
                                   ? VixenSystem.batteryPercent.toString() : "--"
                             color: batteryIcon.fg
                             font.pixelSize: 18
+                        }
+
+                        Image {
+                            id: statusChargingIcon
+                            x: 56 + 7 + 14 * (1 - batteryIcon.chargeReveal)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14
+                            height: 25
+                            source: root.themedIcon("bolt.svg")
+                            sourceSize.width: 14
+                            sourceSize.height: 25
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: batteryIcon.chargeReveal
+                            visible: opacity > 0.001
                         }
                     }
                 }
@@ -2291,10 +2312,29 @@ WaylandCompositor {
                             from: 5
                             to: 100
                             stepSize: 1
-                            value: VixenSystem.brightnessPercent
-                            onMoved: {
+                            value: VixenSystem.screenBrightnessPercent
+                            property real targetValue: VixenSystem.screenBrightnessPercent
+                            property real shownValue: targetValue
+                            readonly property real shownRatio: (Math.max(from, Math.min(to, shownValue)) - from) / Math.max(1, to - from)
+                            Behavior on shownValue {
+                                enabled: !brightnessSlider.pressed
+                                NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                            }
+                            onTargetValueChanged: {
+                                if (!pressed) {
+                                    value = targetValue
+                                    shownValue = targetValue
+                                }
+                            }
+                            onPressedChanged: {
                                 if (pressed)
+                                    shownValue = value
+                            }
+                            onMoved: {
+                                if (pressed) {
+                                    shownValue = value
                                     VixenSystem.setBrightness(Math.round(value))
+                                }
                             }
 
                             background: Rectangle {
@@ -2306,7 +2346,7 @@ WaylandCompositor {
                                 color: root.borderStrongColor
 
                                 Rectangle {
-                                    width: parent.width * brightnessSlider.visualPosition
+                                    width: parent.width * brightnessSlider.shownRatio
                                     height: parent.height
                                     radius: 4
                                     color: root.accentColor
@@ -2314,7 +2354,7 @@ WaylandCompositor {
                             }
 
                             handle: Rectangle {
-                                x: brightnessSlider.leftPadding + brightnessSlider.visualPosition * (brightnessSlider.availableWidth - width)
+                                x: brightnessSlider.leftPadding + brightnessSlider.shownRatio * (brightnessSlider.availableWidth - width)
                                 y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
                                 width: 36
                                 height: 36

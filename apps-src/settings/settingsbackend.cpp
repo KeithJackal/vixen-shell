@@ -1920,16 +1920,29 @@ void SettingsBackend::poll()
         emit idleTimeoutChanged();
     }
 
-    // Wi-Fi hardware presence and radio state.
+    // Wi-Fi hardware presence and radio state. The WMT kernel device exists
+    // even when the radio is powered down (CONNSYS on-demand model), so use it
+    // as the hardware-present signal and the persisted shell preference while
+    // wlan0 is absent; otherwise the toggle would be disabled before it can
+    // power the radio up.
     bool wifiAvail = false;
     const QStringList netEntries = QDir(QStringLiteral("/sys/class/net")).entryList(
         QStringList() << QStringLiteral("wlan*"), QDir::AllEntries | QDir::NoDotAndDotDot);
-    wifiAvail = !netEntries.isEmpty();
+    const bool wlanPresent = !netEntries.isEmpty();
+    const bool wifiHw = wlanPresent ||
+                        QFile::exists(QStringLiteral("/dev/wmtWifi")) ||
+                        QFile::exists(QStringLiteral("/dev/wmtdetect"));
+    wifiAvail = wifiHw;
     bool wifiOn = false;
     if (wifiAvail) {
-        bool enabledKnown = false;
-        const bool nmOn = networkManagerWirelessEnabled(&enabledKnown);
-        wifiOn = enabledKnown ? nmOn : true;
+        if (wlanPresent) {
+            bool enabledKnown = false;
+            const bool nmOn = networkManagerWirelessEnabled(&enabledKnown);
+            wifiOn = enabledKnown ? nmOn : true;
+        } else {
+            shellSettings.sync();
+            wifiOn = shellSettings.value(QStringLiteral("wifiEnabled"), false).toBool();
+        }
     }
     if (wifiAvail != m_wifiAvailable || wifiOn != m_wifiEnabled) {
         const bool becameOn = wifiOn && !m_wifiEnabled;
@@ -1958,6 +1971,9 @@ void SettingsBackend::poll()
     }
 
     // Bluetooth hardware presence and power state (BlueZ is authoritative).
+    // As with Wi-Fi, the CONNSYS STP BT node exists while the on-demand
+    // Bluetooth daemon is stopped, so keep the toggle available and fall back
+    // to the persisted shell preference until hci0/rfkill appears.
     bool btAvail = false;
     const QStringList hci = QDir(QStringLiteral("/sys/class/bluetooth")).entryList(
         QStringList() << QStringLiteral("hci*"), QDir::AllEntries | QDir::NoDotAndDotDot);
@@ -1979,6 +1995,10 @@ void SettingsBackend::poll()
             readTextFile(base + QStringLiteral("/hard")) == QStringLiteral("0"))
             rfkillBtOn = true;
     }
+    const bool btHw = !hci.isEmpty() || rfkillBtFound ||
+                      QFile::exists(QStringLiteral("/dev/stpbt")) ||
+                      QFile::exists(QStringLiteral("/dev/wmtdetect"));
+    btAvail = btAvail || btHw;
     bool btOn = false;
     if (btAvail) {
         bool poweredKnown = false;
@@ -1987,8 +2007,12 @@ void SettingsBackend::poll()
             btOn = powered;
         else if (rfkillBtFound)
             btOn = rfkillBtOn;
-        else
-            btOn = !hci.isEmpty();
+        else if (!hci.isEmpty())
+            btOn = true;
+        else {
+            shellSettings.sync();
+            btOn = shellSettings.value(QStringLiteral("bluetoothEnabled"), false).toBool();
+        }
     }
     if (btAvail != m_bluetoothAvailable || btOn != m_bluetoothEnabled) {
         const bool becameOn = btOn && !m_bluetoothEnabled;

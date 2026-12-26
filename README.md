@@ -11,7 +11,7 @@ project.
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.4.2** (`src/shell-identity.h`).
+Current version: **Vixen 1.4.3** (`src/shell-identity.h`).
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
 the **AArch64** target hardware. The device build uses the exact same source
@@ -27,13 +27,24 @@ stay in one tree with no device-only fork.
 - Theme engine with six accents (orange, blue, green, violet, pink, red) and
   accent/black/light background modes; shared `VixenTheme` palette consumed by
   every shell surface.
+- **Status bar and brightness polish:** while charging, a themed bolt icon
+  slides in from the right of the battery with a fade while the battery and
+  radio icons shift smoothly to make room (and slides/fades back out when
+  charging stops). The Quick Settings and Settings brightness sliders animate
+  automatic brightness changes (idle dim/restore and external updates) while
+  user drags remain immediate.
 - Foreground Wayland app lifecycle with the `org.vixen.App.<id>` D-Bus control
   protocol and `org.vixen.Shell` service (documented in `docs/APPS.md`).
 - Hardware-aware `VixenSystem` backend:
   - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
     detection, sysfs battery/charging, libhybris/Mali client environment,
     Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
-    NetworkManager and WirePlumber integrations.
+    NetworkManager and WirePlumber integrations. Screen-off blanks the
+    framebuffer through `/sys/class/graphics/fb0/blank` and invokes the
+    optional `vixen-power-policy`, `vixen-suspend` and on-demand
+    `vixen-connectivity` helpers when present (no-ops on other systems);
+    Settings detects CONNSYS hardware while radios are powered down so
+    Wi-Fi/Bluetooth toggles remain usable.
   - **Generic Linux (x86_64/AArch64):** asset directory resolved relative to
     the executable, standard `/sys/class/backlight/*` and
     `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
@@ -85,7 +96,7 @@ Browser                    |  Notes                    |  Terminal
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.2`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.3`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenContextTransition.qml` | Shared motion contract and context-menu transition helper. |

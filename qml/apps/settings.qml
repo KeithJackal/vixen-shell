@@ -1068,9 +1068,28 @@ Window {
                                 to: 100
                                 stepSize: 1
                                 value: Settings.brightness
-                                onMoved: {
+                                property real targetValue: Settings.brightness
+                                property real shownValue: targetValue
+                                readonly property real shownRatio: (Math.max(from, Math.min(to, shownValue)) - from) / Math.max(1, to - from)
+                                Behavior on shownValue {
+                                    enabled: !brightnessSlider.pressed
+                                    NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                                }
+                                onTargetValueChanged: {
+                                    if (!pressed) {
+                                        value = targetValue
+                                        shownValue = targetValue
+                                    }
+                                }
+                                onPressedChanged: {
                                     if (pressed)
+                                        shownValue = value
+                                }
+                                onMoved: {
+                                    if (pressed) {
+                                        shownValue = value
                                         Settings.setBrightness(Math.round(value))
+                                    }
                                 }
 
                                 background: Rectangle {
@@ -1082,7 +1101,7 @@ Window {
                                     color: root.borderStrongColor
 
                                     Rectangle {
-                                        width: parent.width * brightnessSlider.visualPosition
+                                        width: parent.width * brightnessSlider.shownRatio
                                         height: parent.height
                                         radius: 4
                                         color: root.accentColor
@@ -1090,7 +1109,7 @@ Window {
                                 }
 
                                 handle: Rectangle {
-                                    x: brightnessSlider.leftPadding + brightnessSlider.visualPosition * (brightnessSlider.availableWidth - width)
+                                    x: brightnessSlider.leftPadding + brightnessSlider.shownRatio * (brightnessSlider.availableWidth - width)
                                     y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
                                     width: 44
                                     height: 44

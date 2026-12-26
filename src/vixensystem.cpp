@@ -177,6 +177,57 @@ void updateSplashLinks()
         QProcess::execute(QStringLiteral("/bin/sh"), QStringList() << script);
 }
 
+// Power the MTK display down/up through the framebuffer blank sysfs node.
+// Write a single byte in one syscall: this drives mtkfb_blank (gating the
+// DISP0/DISP_PWM clocks and stopping LCM scanout) and must also fire the
+// FB_EARLY/EVENT_BLANK notifier chain so vcorefs switches to the screen-off
+// OPP, PPM lcmoff activates, memory-lowpower and WMT/connectivity enter their
+// screen-off states. (Writing an extra newline in a second write would call
+// store_blank again with value 0 and immediately unblank.) Fall back to the
+// MTKFB_POWERON/POWEROFF ioctls if the sysfs node is unavailable.
+void setDisplayPower(bool on)
+{
+    int fd = ::open("/sys/class/graphics/fb0/blank", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        const char value = on ? '0' : '4';
+        (void)::write(fd, &value, 1);
+        ::close(fd);
+        return;
+    }
+    fd = ::open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    ::ioctl(fd, on ? 0x4f0cUL : 0x4f0dUL, 0);
+    ::close(fd);
+}
+
+// Screen off/on CPU power policy: switch HPS hotplug so SPM deep idle can run
+// on a single idle core while the screen is off. No-op on hosts that do not
+// ship the device helper.
+void applyScreenPowerPolicy(const QString &action)
+{
+    const QString helper = QStringLiteral("/usr/local/sbin/vixen-power-policy");
+    if (QFileInfo::exists(helper))
+        QProcess::execute(QStringLiteral("/bin/sh"), QStringList() << helper << action);
+}
+
+// Start/stop the MT6755 WMT/WiFi/BT daemons on demand so CONNSYS stays
+// powered down while both radios are disabled. No-op on other systems.
+void runConnectivityHelper(const QString &action, const QString &arg = QString())
+{
+    const QString helper = QStringLiteral("/usr/local/sbin/vixen-connectivity");
+    if (!QFileInfo::exists(helper))
+        return;
+    QStringList args;
+    args << helper << action;
+    if (!arg.isEmpty())
+        args << arg;
+    QProcess p;
+    p.start(QStringLiteral("/bin/sh"), args);
+    if (!p.waitForFinished(12000))
+        p.kill();
+}
+
 QString resolveWallpaperSource(const QString &value)
 {
     const QString v = value.trimmed();
@@ -792,6 +843,10 @@ void VixenSystem::toggleWifi()
 {
     ++m_wirelessApplyGeneration;
     const bool target = !m_wifiEnabled;
+    if (target)
+        saveWirelessPreference(QStringLiteral("wifiEnabled"), true);
+    runConnectivityHelper(QStringLiteral("wifi"),
+                          target ? QStringLiteral("on") : QStringLiteral("off"));
     QProcess p;
     p.start(QStringLiteral("nmcli"),
             {QStringLiteral("radio"), QStringLiteral("wifi"),
@@ -809,6 +864,10 @@ void VixenSystem::toggleWifi()
             emit wirelessChanged();
         }
         saveWirelessPreference(QStringLiteral("wifiEnabled"), target);
+    } else {
+        saveWirelessPreference(QStringLiteral("wifiEnabled"), !target);
+        runConnectivityHelper(QStringLiteral("wifi"),
+                              !target ? QStringLiteral("on") : QStringLiteral("off"));
     }
     QTimer::singleShot(300, this, &VixenSystem::pollWireless);
 }
@@ -817,6 +876,10 @@ void VixenSystem::toggleBluetooth()
 {
     ++m_wirelessApplyGeneration;
     const bool target = !m_bluetoothEnabled;
+    if (target) {
+        saveWirelessPreference(QStringLiteral("bluetoothEnabled"), true);
+        runConnectivityHelper(QStringLiteral("bt"), QStringLiteral("on"));
+    }
     bool ok = false;
     const QString btctl = QStandardPaths::findExecutable(QStringLiteral("bluetoothctl"));
     if (!btctl.isEmpty()) {
@@ -847,11 +910,18 @@ void VixenSystem::toggleBluetooth()
         }
     }
     if (ok) {
+        if (!target)
+            saveWirelessPreference(QStringLiteral("bluetoothEnabled"), false);
         if (target != m_bluetoothEnabled) {
             m_bluetoothEnabled = target;
             emit wirelessChanged();
         }
         saveWirelessPreference(QStringLiteral("bluetoothEnabled"), target);
+        if (!target)
+            runConnectivityHelper(QStringLiteral("bt"), QStringLiteral("off"));
+    } else if (target) {
+        saveWirelessPreference(QStringLiteral("bluetoothEnabled"), false);
+        runConnectivityHelper(QStringLiteral("bt"), QStringLiteral("off"));
     }
     QTimer::singleShot(target ? 900 : 350, this, &VixenSystem::pollWireless);
 }
@@ -890,6 +960,10 @@ void VixenSystem::refreshDebugState()
                 m_brightnessPercent = 100;
                 emit brightnessChanged();
             }
+            if (m_screenBrightnessPercent != 100) {
+                m_screenBrightnessPercent = 100;
+                emit screenBrightnessChanged();
+            }
         }
     } else {
         m_debugForceMaxBrightness = false;
@@ -916,7 +990,7 @@ void VixenSystem::refreshDebugState()
 
 void VixenSystem::pollBrightness()
 {
-    if (!m_screenOn || m_dimmed)
+    if (!m_screenOn)
         return;
     if (m_debugForceMaxBrightness) {
         if (m_backlightAnimTimer && m_backlightAnimTimer->isActive())
@@ -931,6 +1005,10 @@ void VixenSystem::pollBrightness()
             m_brightnessPercent = 100;
             emit brightnessChanged();
         }
+        if (m_screenBrightnessPercent != 100) {
+            m_screenBrightnessPercent = 100;
+            emit screenBrightnessChanged();
+        }
         return;
     }
     if (m_backlightAnimTimer && m_backlightAnimTimer->isActive())
@@ -940,7 +1018,11 @@ void VixenSystem::pollBrightness()
     if (maxv <= 0)
         return;
     const int pct = qBound(0, qRound(raw * 100.0 / maxv), 100);
-    if (pct != m_brightnessPercent) {
+    if (pct != m_screenBrightnessPercent) {
+        m_screenBrightnessPercent = pct;
+        emit screenBrightnessChanged();
+    }
+    if (!m_dimmed && pct != m_brightnessPercent) {
         m_brightnessPercent = pct;
         emit brightnessChanged();
     }
@@ -1011,6 +1093,10 @@ void VixenSystem::setBrightness(int percent)
         m_brightnessPercent = clamped;
         emit brightnessChanged();
     }
+    if (clamped != m_screenBrightnessPercent) {
+        m_screenBrightnessPercent = clamped;
+        emit screenBrightnessChanged();
+    }
     restartIdleTimer();
     QTimer::singleShot(80, this, &VixenSystem::pollBrightness);
 }
@@ -1080,6 +1166,7 @@ void VixenSystem::applySavedWirelessStates()
     m_settings->sync();
     const bool wantWifi = m_settings->value(QStringLiteral("wifiEnabled"), true).toBool();
     const bool wantBluetooth = m_settings->value(QStringLiteral("bluetoothEnabled"), true).toBool();
+    runConnectivityHelper(QStringLiteral("boot"));
     applyWirelessPreference(true, wantWifi, generation, 0);
     applyWirelessPreference(false, wantBluetooth, generation, 0);
 }
@@ -1335,6 +1422,10 @@ void VixenSystem::applySavedBrightness()
         m_brightnessPercent = pct;
         emit brightnessChanged();
     }
+    if (pct != m_screenBrightnessPercent) {
+        m_screenBrightnessPercent = pct;
+        emit screenBrightnessChanged();
+    }
     QTimer::singleShot(80, this, &VixenSystem::pollBrightness);
 }
 
@@ -1391,6 +1482,13 @@ void VixenSystem::screenOff()
         m_nowPlayingTimer->stop();
     emit screenOnChanged();
     fadeBacklightTo(0, 200);
+    // Power down the display only after the backlight fade so sleep looks smooth.
+    QTimer::singleShot(260, this, [this]() {
+        if (!m_screenOn) {
+            setDisplayPower(false);
+            applyScreenPowerPolicy(QStringLiteral("screen-off"));
+        }
+    });
 }
 
 void VixenSystem::screenWake()
@@ -1399,6 +1497,10 @@ void VixenSystem::screenWake()
         restartIdleTimer();
         return;
     }
+    // Resume the display and restore the all-big-core UI policy before the
+    // backlight fades up; the panel stays dark while the LCM resumes.
+    setDisplayPower(true);
+    applyScreenPowerPolicy(QStringLiteral("screen-on"));
     int raw = m_backlightRawBeforeOff;
     if (m_debugForceMaxBrightness || raw <= 0) {
         int maxv = readBacklightValue(QStringLiteral("max_brightness"));

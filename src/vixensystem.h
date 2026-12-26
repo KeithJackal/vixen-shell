@@ -45,6 +45,7 @@ class VixenSystem : public QObject
     Q_PROPERTY(bool bluetoothEnabled READ bluetoothEnabled NOTIFY wirelessChanged)
     Q_PROPERTY(QString powerSource READ powerSource NOTIFY batteryChanged)
     Q_PROPERTY(int brightnessPercent READ brightnessPercent NOTIFY brightnessChanged)
+    Q_PROPERTY(int screenBrightnessPercent READ screenBrightnessPercent NOTIFY screenBrightnessChanged)
     Q_PROPERTY(QString hostname READ hostname CONSTANT)
     Q_PROPERTY(QString buildVersion READ buildVersion CONSTANT)
     // Underlying OS brand from /etc/os-release NAME (fallback PRETTY_NAME /
@@ -96,6 +97,7 @@ public:
     bool bluetoothEnabled() const { return m_bluetoothEnabled; }
     QString powerSource() const { return m_powerSource; }
     int brightnessPercent() const { return m_brightnessPercent; }
+    int screenBrightnessPercent() const { return m_screenBrightnessPercent; }
     QString hostname() const { return m_hostname; }
     QString buildVersion() const { return m_buildVersion; }
     QString osBrandName() const { return m_osBrandName; }
@@ -174,6 +176,7 @@ signals:
     void audioRouteChanged();
     void wirelessChanged();
     void brightnessChanged();
+    void screenBrightnessChanged();
     void volumeKey();
     void mediaKey(const QString &action);
     void appStateChanged();
@@ -238,6 +241,7 @@ private:
     bool m_wirelessPollInFlight = false;
     QString m_powerSource = QStringLiteral("Battery");
     int m_brightnessPercent = 0;
+    int m_screenBrightnessPercent = 0;
     int m_refreshTick = 0;
     QString m_hostname;
     QString m_buildVersion;

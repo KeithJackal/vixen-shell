@@ -2,7 +2,7 @@
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
 running on the Nura YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
-The custom Qt shell is **Vixen** (current version **1.4.2**, defined in
+The custom Qt shell is **Vixen** (current version **1.4.3**, defined in
 `/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
@@ -97,7 +97,7 @@ rendering, build environment and snapshot procedure.
 - Seamless boot splash: recovery p1 initramfs hides kernel/console logs,
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
-  `Version 1.4.2` line right-aligned below it) to both framebuffer pages; the
+  `Version 1.4.3` line right-aligned below it) to both framebuffer pages; the
   shell keeps that splash painted while QML loads, fades in "Powered by <OS name>" (from `/etc/os-release`)
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
@@ -177,7 +177,7 @@ rendering, build environment and snapshot procedure.
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
   lists OS name/version from `/etc/os-release` (for example
-  `Nura edge · 3.18.119+ #22`), custom shell (`Vixen 1.4.2`), display
+  `Nura edge · 3.18.119+ #22`), custom shell (`Vixen 1.4.3`), display
   resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu
