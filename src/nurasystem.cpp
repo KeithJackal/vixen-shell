@@ -1717,6 +1717,10 @@ bool NuraSystem::startAppProcess(const QString &id, const QString &program, cons
     env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
     env.insert(QStringLiteral("QT_WAYLAND_DISABLE_WINDOWDECORATION"), QStringLiteral("1"));
     env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-nura"));
+    // Apps live in <data-dir>/apps/; pass the resolved prefix explicitly so
+    // child binaries and the browser wrapper use the same asset/QML root even
+    // when the shell was launched without NURA_DATA_DIR.
+    env.insert(QStringLiteral("NURA_DATA_DIR"), NuraPaths::dataDir());
     // Target hardware (YMP-A1) runs Wayland clients through libhybris Mali.
     // On generic Linux inherit the user's environment and let Qt use the
     // system Mesa/EGL stack instead.

@@ -15,9 +15,13 @@
  *
  * Resolution order for the data directory:
  *   1. NURA_DATA_DIR environment variable (absolute path)
- *   2. <exe-dir>/../share/nura-vixen when it contains shell.qml
- *   3. /opt/nura-qt when it contains shell.qml (device/default install)
- *   4. <exe-dir>/../share/nura-vixen (last-resort relative path)
+ *   2. <exe-dir> when it contains shell.qml (device /opt/nura-qt layout)
+ *   3. <exe-dir>/.. when it contains shell.qml (app binaries inside
+ *      <data-dir>/apps/, e.g. dist/<arch>/share/nura-vixen/apps/nura-files)
+ *   4. <exe-dir>/../share/nura-vixen when it contains shell.qml
+ *      (standalone dist/<arch>/bin/nura-shell layout)
+ *   5. /opt/nura-qt when it contains shell.qml (device/default install)
+ *   6. <exe-dir>/../share/nura-vixen (last-resort relative path)
  *
  * Runtime state/log locations similarly keep the device's /run, /var/log and
  * /root/.config behavior when writable (running as root on the device), while
@@ -44,10 +48,16 @@ inline QString dataDir()
                                    ? QCoreApplication::applicationDirPath()
                                    : QDir::currentPath();
         const QString staged = QDir::cleanPath(appDir + QStringLiteral("/../share/nura-vixen"));
-        if (QFileInfo::exists(staged + QStringLiteral("/shell.qml")))
-            return staged;
-        if (QFileInfo::exists(QStringLiteral("/opt/nura-qt/shell.qml")))
-            return QStringLiteral("/opt/nura-qt");
+        const QString candidates[] = {
+            QDir::cleanPath(appDir),
+            QDir::cleanPath(appDir + QStringLiteral("/..")),
+            staged,
+            QStringLiteral("/opt/nura-qt"),
+        };
+        for (const QString &candidate : candidates) {
+            if (QFileInfo::exists(candidate + QStringLiteral("/shell.qml")))
+                return candidate;
+        }
         return staged;
     }();
     return resolved;
