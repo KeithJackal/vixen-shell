@@ -117,7 +117,7 @@ writes user QSettings:
   `vixen-shell` `main.cpp` repaints the raw splash until QML's first
   `frameSwapped` calls `VixenSystem::notifyFirstFrame`; QML `bootSplash` selects
   `splash-{dark|light}-{accent}.png` from live theme tokens, uses pure black /
-  pure white background, theme-aware "Powered by Vixen" color, accent-colored
+  pure white background, theme-aware OS "Powered by …" color (name from `/etc/os-release`), accent-colored
   three-dot loader (moved down 5 px, y=744), and the existing 550 ms fade-in
   (650 ms) + loader fade-in + 1700 ms crossfade to Home. `VixenSystem::loadTheme`
   and reboot/power-off also run `update-splash-links.sh` so theme changes keep

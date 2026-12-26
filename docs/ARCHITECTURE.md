@@ -35,7 +35,7 @@ printk and dumps early dmesg, showing OpenRC/session console logs.
   raw splash before each shell start/restart unless boot logs are enabled.
   `vixen-shell` `main.cpp` keeps repainting the raw logo until QML's first
   `frameSwapped` calls `VixenSystem::notifyFirstFrame`; the QML `bootSplash`
-  overlay shows logo, fades in "Powered by Vixen", runs a three-dot loader and
+  overlay shows logo, fades in "Powered by <OS name>" (OS name from `/etc/os-release`), runs a three-dot loader and
   simultaneously crossfades to Home/shell over 450 ms. Soft reboot restarts
   shell/session loop and replays this animation. The MTK LED driver exposes
   two backlight sysfs nodes with separate caches (`/sys/class/leds/lcd-backlight`
@@ -214,7 +214,7 @@ Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in
-`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.4.0"`,
+`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.4.2"`,
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 

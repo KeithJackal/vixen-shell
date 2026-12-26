@@ -115,7 +115,7 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
 Deploy binary `/opt/vixen-qt/apps/vixen-settings`, QML
 `/opt/vixen-qt/apps/settings.qml`, sources to `/opt/vixen-qt/src/settings/`.
 `shell-identity.h` (copy in `/opt/vixen-qt/src/` and per-app source dirs)
-defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.4.0"`; bump the
+defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.4.2"`; bump the
 version when changing the shell and redeploy both shell/Settings copies. The
 Debug submenu backend also registers `org.vixen.App.settings` on the session
 bus (via `SettingsControlObject` in `settingsbackend.cpp`), so the existing
