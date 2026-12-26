@@ -6,6 +6,10 @@ distributes the **shell itself** - compositor host, QML desktop UI,
 themes, icons, wallpapers, virtual-keyboard style and optional app launchers -
 as a standalone, fully open-source project.
 
+**HUGE DISCLAIMER**
+This project was co-developed using DeepSeek V4.1 Flash 1214!!!
+If you are not interested in AI generated work then you are welcome to look away!
+
 Current version: **Vixen 1.4.0** (`src/shell-identity.h`).
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
@@ -200,11 +204,6 @@ on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
   `/opt/nura-qt/apps/`); see `docs/APPS.md` and `apps/README.md`.
 
 ## Documentation and code comments
-
-**HUGE DISCLAIMER**
-This project was co-developed using DeepSeek V4.1 Flash 1214!!!
-If you are not interested in AI generated work then you are welcome to look away!
-
 
 - [`docs/README.md`](docs/README.md) — documentation index.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot/session flow, display
