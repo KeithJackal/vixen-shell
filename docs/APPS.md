@@ -27,6 +27,16 @@ their gralloc buffers are shared with the compositor through `android_wlegl`.
 Any Qt Quick QML app can be launched with `/usr/lib/qt6/bin/qml file.qml` or a
 compiled Qt app.
 
+### Dynamic scaling rules
+
+Each bundled QML app wraps its UI in a uniformly scaled `appCanvas` driven by
+the shared `qml/VixenViewport.qml` (base 720x1214 below the shell status bar).
+`vixenHorizontalSpan` is the per-app override: `"allow"` permits horizontal
+content spanning on near-square displays, `"block"` keeps the 720-wide column
+centred (Music and Settings use `block`; Files, Notes, Terminal and Browser
+allow spanning). App windows receive the full physical viewport size via
+Wayland xdg configure and rescale live on compositor resize.
+
 ## 2. Universal app control D-Bus interface
 
 Optional interface implemented by apps that want back-override, backgrounding
@@ -241,14 +251,20 @@ separate Debug submenu.
   properties): OS from `/etc/os-release` (`PRETTY_NAME`) plus
   `/proc/sys/kernel/osrelease` and kernel build number from `/proc/version`
   (`Vixen edge · 3.18.119+ #22`); custom shell name/version from
-  `shell-identity.h` (`Vixen 1.4.0`); resolution from
-  `/sys/class/graphics/fb0/modes`; refresh rate measured once with
-  `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); storage
-  capacities from `/sys/block/mmcblk0/size` (internal 14.6 GB) and
-  `/sys/block/mmcblk1/size` (SD card 29.8 GB); CPU from
-  `/proc/device-tree/model` + CPU-part mapping (`MediaTek MT6755V/CM (ARM
-  Cortex-A53)`); GPU from `/sys/class/misc/mali0/device/gpuinfo` (`ARM
-  Mali-T860 MP2`).
+  `shell-identity.h` (`Vixen 1.4.0`). Target hardware uses
+  `/sys/class/graphics/fb0/modes` for resolution and measures refresh once with
+  `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); generic
+  desktops fall back to `QScreen` geometry × devicePixelRatio, then
+  `QScreen::refreshRate()`, `xrandr --current` active-mode and `wlr-randr`
+  (e.g. `2560 × 1440`, `165.0 Hz`). Storage capacities come from
+  `/sys/block/mmcblk0/size` (internal) and `/sys/block/mmcblk1/size` (SD card).
+  CPU uses `/proc/device-tree/model` + CPU-part mapping on target, otherwise
+  `/proc/cpuinfo` (`model name`, `Hardware`, `Processor`) with architecture
+  fallback (host e.g. `12th Gen Intel(R) Core(TM) i5-12400F`). GPU uses
+  `/sys/class/misc/mali0/device/gpuinfo` (`ARM Mali-T860 MP2`) on target,
+  otherwise `glxinfo -B` renderer/Device, `lspci -nn` VGA/3D/Display controller,
+  DRM sysfs `/sys/class/drm/card*/device` + `pci.ids`, and vendor/driver
+  fallback (host e.g. `AMD Radeon RX 6600 XT`).
 - Polls every 1.5 s: battery capacity/status/health/technology/temp/voltage/
   current/power source from `/sys/class/power_supply`; brightness from
   backlight sysfs; idle timeout from QSettings `Vixen/vixen-shell`; Wi-Fi/Bluetooth

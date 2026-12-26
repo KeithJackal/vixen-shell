@@ -15,6 +15,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QHash>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QSysInfo>
 #include <QDateTime>
 #include <QImage>
 #include <QImageReader>
@@ -53,6 +57,141 @@ QString vixenDebugPath(const QString &name)
     return QDir(vixenDebugDir()).filePath(name);
 }
 } // namespace
+
+QString readTextFileSimple(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return QString();
+    return QString::fromUtf8(f.readAll()).trimmed();
+}
+
+QString runCmdOutput(const QString &program, const QStringList &args, int timeoutMs = 500)
+{
+    if (QStandardPaths::findExecutable(program).isEmpty())
+        return QString();
+    QProcess proc;
+    proc.start(program, args);
+    if (!proc.waitForStarted(250))
+        return QString();
+    if (!proc.waitForFinished(timeoutMs)) {
+        proc.kill();
+        proc.waitForFinished(100);
+        return QString();
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return QString();
+    return QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+}
+
+QString cleanGpuName(QString name)
+{
+    name = name.trimmed();
+    // Drop driver/detail parentheticals, e.g. "AMD Radeon RX 6600 XT (radeonsi, ...)".
+    const int paren = name.indexOf(QStringLiteral(" ("));
+    if (paren > 0)
+        name = name.left(paren).trimmed();
+    // Drop PCI revision suffixes.
+    static const QRegularExpression revRe(QStringLiteral("\\s*\\(rev [^)]*\\)$"));
+    name.remove(revRe);
+    if (name.contains(QStringLiteral("llvmpipe"), Qt::CaseInsensitive) ||
+        name.contains(QStringLiteral("softpipe"), Qt::CaseInsensitive) ||
+        name.contains(QStringLiteral("swrast"), Qt::CaseInsensitive))
+        return name + QStringLiteral(" (software)");
+    return name;
+}
+
+QString gpuFromPciIds(const QString &vendorHex, const QString &deviceHex)
+{
+    const QString vendorId = vendorHex.trimmed().toLower().remove(QStringLiteral("0x")).rightJustified(4, QLatin1Char('0'));
+    const QString deviceId = deviceHex.trimmed().toLower().remove(QStringLiteral("0x")).rightJustified(4, QLatin1Char('0'));
+    const QStringList candidates = {
+        QStringLiteral("/usr/share/hwdata/pci.ids"),
+        QStringLiteral("/usr/share/misc/pci.ids"),
+        QStringLiteral("/usr/share/pci.ids"),
+    };
+    for (const QString &path : candidates) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        bool inVendor = false;
+        QString vendorName;
+        QString deviceName;
+        while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+                continue;
+            if (!line.startsWith(QLatin1Char('\t'))) {
+                // Vendor line: "1002  Advanced Micro Devices, Inc. [AMD/ATI]"
+                if (line.startsWith(vendorId, Qt::CaseInsensitive) &&
+                    line.size() > 4 && line.at(4).isSpace()) {
+                    inVendor = true;
+                    vendorName = line.mid(4).trimmed();
+                } else if (inVendor) {
+                    break;
+                }
+            } else if (inVendor && line.startsWith(deviceId, Qt::CaseInsensitive) &&
+                       line.size() > 4 && line.at(4).isSpace()) {
+                deviceName = line.mid(4).trimmed();
+                break;
+            }
+        }
+        if (!deviceName.isEmpty())
+            return vendorName.isEmpty() ? deviceName : (vendorName + QLatin1Char(' ') + deviceName);
+        if (!vendorName.isEmpty())
+            return vendorName;
+    }
+    return QString();
+}
+
+QString gpuFromDrmSysfs()
+{
+    const QRegularExpression cardRe(QStringLiteral("^card(\\d+)$"));
+    QStringList cards;
+    for (const QString &entry : QDir(QStringLiteral("/sys/class/drm")).entryList(
+             QDir::Dirs | QDir::NoDotAndDotDot | QDir::System)) {
+        if (cardRe.match(entry).hasMatch())
+            cards.append(entry);
+    }
+    std::sort(cards.begin(), cards.end(), [&cardRe](const QString &a, const QString &b) {
+        return cardRe.match(a).captured(1).toInt() < cardRe.match(b).captured(1).toInt();
+    });
+    for (const QString &card : cards) {
+        const QString base = QStringLiteral("/sys/class/drm/") + card + QStringLiteral("/device/");
+        const QString vendor = readTextFileSimple(base + QStringLiteral("vendor"));
+        const QString device = readTextFileSimple(base + QStringLiteral("device"));
+        const QString uevent = readTextFileSimple(base + QStringLiteral("uevent"));
+        QString name = gpuFromPciIds(vendor, device);
+        if (!name.isEmpty())
+            return name;
+        static const QRegularExpression vendorRe(QStringLiteral("^0x([0-9a-fA-F]{4})$"));
+        const QString v = vendorRe.match(vendor).captured(1).toLower();
+        QString driver;
+        for (const QString &line : uevent.split(QLatin1Char('\n'))) {
+            if (line.startsWith(QStringLiteral("DRIVER="))) {
+                driver = line.mid(7).trimmed();
+                break;
+            }
+        }
+        static const QHash<QString, QString> vendors = {
+            { QStringLiteral("1002"), QStringLiteral("AMD/ATI") },
+            { QStringLiteral("10de"), QStringLiteral("NVIDIA") },
+            { QStringLiteral("8086"), QStringLiteral("Intel") },
+            { QStringLiteral("13b5"), QStringLiteral("ARM") },
+            { QStringLiteral("5143"), QStringLiteral("Qualcomm") },
+            { QStringLiteral("1ae0"), QStringLiteral("Google") },
+            { QStringLiteral("14e4"), QStringLiteral("Broadcom") },
+            { QStringLiteral("15ad"), QStringLiteral("VMware") },
+        };
+        if (vendors.contains(v)) {
+            QString label = vendors.value(v);
+            if (!driver.isEmpty())
+                label += QStringLiteral(" (") + driver + QLatin1Char(')');
+            return label + QStringLiteral(" GPU");
+        }
+    }
+    return QString();
+}
 
 constexpr int kMaxWifiNetworks = 20;
 const QString kBluezService = QStringLiteral("org.bluez");
@@ -457,14 +596,31 @@ void SettingsBackend::loadAboutInfo()
     if (buildNum > 0)
         m_aboutOsVersion += QStringLiteral(" #") + QString::number(buildNum);
 
-    // Display mode + measured vsync refresh rate.
+    // Display mode + measured vsync refresh rate. Target hardware uses fb0
+    // + MTK vsync ioctl; generic desktops use QScreen/xrandr/wlr-randr.
+    const bool mtkDisplay = QFileInfo::exists(QStringLiteral("/dev/mtk_disp_mgr"))
+                            || QFileInfo::exists(QStringLiteral("/sys/class/misc/mali0/device/gpuinfo"));
+    QScreen *primaryScreen = QGuiApplication::primaryScreen();
     const QString fbModes = readTextFile(QStringLiteral("/sys/class/graphics/fb0/modes"));
     const QRegularExpression modeRe(QStringLiteral("(\\d+)x(\\d+)p"));
     const auto modeMatch = modeRe.match(fbModes);
-    if (modeMatch.hasMatch())
+    if (!mtkDisplay && primaryScreen) {
+        const QSize logical = primaryScreen->geometry().size();
+        const qreal dpr = primaryScreen->devicePixelRatio();
+        const int w = qRound(logical.width() * dpr);
+        const int h = qRound(logical.height() * dpr);
+        m_aboutResolution = QString::number(w) + QStringLiteral(" × ") + QString::number(h);
+    } else if (modeMatch.hasMatch()) {
         m_aboutResolution = modeMatch.captured(1) + QStringLiteral(" × ") + modeMatch.captured(2);
-    else
+    } else if (primaryScreen) {
+        const QSize logical = primaryScreen->geometry().size();
+        const qreal dpr = primaryScreen->devicePixelRatio();
+        m_aboutResolution = QString::number(qRound(logical.width() * dpr)) +
+                            QStringLiteral(" × ") +
+                            QString::number(qRound(logical.height() * dpr));
+    } else {
         m_aboutResolution = QStringLiteral("720 × 1280");
+    }
 
     double refreshHz = 0.0;
     {
@@ -502,6 +658,35 @@ void SettingsBackend::loadAboutInfo()
             }
         }
     }
+    if (refreshHz <= 0.0 && primaryScreen) {
+        const double r = primaryScreen->refreshRate();
+        if (r > 0.0 && r < 1000.0)
+            refreshHz = r;
+    }
+    if (refreshHz <= 0.0) {
+        // X11/XWayland fallback: active mode marked with '*' in xrandr output.
+        const QString xr = runCmdOutput(QStringLiteral("xrandr"),
+                                        { QStringLiteral("--current") }, 600);
+        static const QRegularExpression starMode(
+            QStringLiteral("\\b\\d+x\\d+(?:i)?\\s+([0-9]+(?:\\.[0-9]+)?)\\*"));
+        const auto m = starMode.match(xr);
+        if (m.hasMatch()) {
+            const double r = m.captured(1).toDouble();
+            if (r > 0.0 && r < 1000.0)
+                refreshHz = r;
+        }
+    }
+    if (refreshHz <= 0.0) {
+        // wlroots-based Wayland compositors (wlr-randr prints "60.000000 Hz").
+        const QString wr = runCmdOutput(QStringLiteral("wlr-randr"), {}, 600);
+        static const QRegularExpression hzRe(QStringLiteral("([0-9]+(?:\\.[0-9]+)?)\\s*Hz"));
+        const auto m = hzRe.match(wr);
+        if (m.hasMatch()) {
+            const double r = m.captured(1).toDouble();
+            if (r > 0.0 && r < 1000.0)
+                refreshHz = r;
+        }
+    }
     m_aboutRefreshRate = refreshHz > 0.0
                              ? QString::number(refreshHz, 'f', 1) + QStringLiteral(" Hz")
                              : QStringLiteral("Unknown");
@@ -536,7 +721,8 @@ void SettingsBackend::loadAboutInfo()
     m_aboutExternalStorage = externalGiB > 0.0 ? formatGiB(externalGiB)
                                                : QStringLiteral("Not inserted");
 
-    // CPU model from FDT + core part from /proc/cpuinfo.
+    // CPU model: FDT on the target, /proc/cpuinfo on generic hosts (x86
+    // "model name", ARM "Hardware"/"Processor"), with architecture fallback.
     QFile dtModel(QStringLiteral("/proc/device-tree/model"));
     QString cpuModel;
     if (dtModel.open(QIODevice::ReadOnly)) {
@@ -544,17 +730,37 @@ void SettingsBackend::loadAboutInfo()
         cpuModel.remove(QChar::Null);
         cpuModel = cpuModel.trimmed();
     }
-    if (cpuModel.isEmpty())
-        cpuModel = QStringLiteral("MediaTek MT6755V/CM");
-    else if (cpuModel.startsWith(QStringLiteral("MT")))
-        cpuModel = QStringLiteral("MediaTek ") + cpuModel;
-    QString cpuPart;
     const QString cpuInfo = readTextFile(QStringLiteral("/proc/cpuinfo"));
+    QString cpuPart;
+    QString procModelName;
+    QString procHardware;
+    QString procProcessor;
     for (const QString &line : cpuInfo.split(QLatin1Char('\n'))) {
-        if (line.startsWith(QStringLiteral("CPU part"))) {
-            cpuPart = line.section(QLatin1Char(':'), 1).trimmed().toLower();
-            break;
-        }
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0)
+            continue;
+        const QString key = line.left(colon).trimmed();
+        const QString value = line.mid(colon + 1).trimmed();
+        if (key == QLatin1String("CPU part") && cpuPart.isEmpty())
+            cpuPart = value.toLower();
+        else if (key == QLatin1String("model name") && procModelName.isEmpty())
+            procModelName = value;
+        else if (key == QLatin1String("Hardware") && procHardware.isEmpty())
+            procHardware = value;
+        else if (key == QLatin1String("Processor") && procProcessor.isEmpty())
+            procProcessor = value;
+    }
+    if (cpuModel.isEmpty()) {
+        if (!procModelName.isEmpty())
+            cpuModel = procModelName;
+        else if (!procHardware.isEmpty())
+            cpuModel = procHardware;
+        else if (!procProcessor.isEmpty())
+            cpuModel = procProcessor;
+        else
+            cpuModel = QSysInfo::currentCpuArchitecture().toUpper();
+    } else if (cpuModel.startsWith(QStringLiteral("MT"))) {
+        cpuModel = QStringLiteral("MediaTek ") + cpuModel;
     }
     QString coreName;
     if (cpuPart == QLatin1String("0xd03"))
@@ -568,7 +774,8 @@ void SettingsBackend::loadAboutInfo()
     m_aboutCpu = coreName.isEmpty() ? cpuModel
                                     : cpuModel + QStringLiteral(" (") + coreName + QLatin1Char(')');
 
-    // GPU from Mali kernel gpuinfo.
+    // GPU: Mali kernel gpuinfo on target; desktop hosts use glxinfo renderer,
+    // lspci VGA/3D controller, or DRM sysfs + pci.ids, then DRM driver vendor.
     const QString gpuInfo = readTextFile(QStringLiteral("/sys/class/misc/mali0/device/gpuinfo"));
     if (gpuInfo.contains(QStringLiteral("Mali-T86"), Qt::CaseInsensitive)) {
         if (gpuInfo.contains(QStringLiteral("2 cores"), Qt::CaseInsensitive))
@@ -580,7 +787,45 @@ void SettingsBackend::loadAboutInfo()
                          ? QStringLiteral("ARM ") + gpuInfo.section(QLatin1Char(' '), 0, 0)
                          : gpuInfo;
     } else {
-        m_aboutGpu = QStringLiteral("Unknown");
+        QString gpuName;
+        const QString glx = runCmdOutput(QStringLiteral("glxinfo"),
+                                         { QStringLiteral("-B") }, 600);
+        if (!glx.isEmpty()) {
+            static const QRegularExpression rendererRe(
+                QStringLiteral("OpenGL renderer string:\\s*(.+)"));
+            static const QRegularExpression deviceRe(
+                QStringLiteral("^\\s*Device:\\s*(.+)$"), QRegularExpression::MultilineOption);
+            auto gm = rendererRe.match(glx);
+            if (!gm.hasMatch())
+                gm = deviceRe.match(glx);
+            if (gm.hasMatch())
+                gpuName = cleanGpuName(gm.captured(1));
+        }
+        if (gpuName.isEmpty()) {
+            const QString lspci = runCmdOutput(
+                QStringLiteral("lspci"),
+                { QStringLiteral("-nn") }, 600);
+            for (const QString &line : lspci.split(QLatin1Char('\n'))) {
+                if (!line.contains(QStringLiteral("VGA compatible controller"), Qt::CaseInsensitive) &&
+                    !line.contains(QStringLiteral("3D controller"), Qt::CaseInsensitive) &&
+                    !line.contains(QStringLiteral("Display controller"), Qt::CaseInsensitive))
+                    continue;
+                const int colon = line.indexOf(QStringLiteral(": "));
+                if (colon < 0)
+                    continue;
+                QString name = line.mid(colon + 2).trimmed();
+                static const QRegularExpression pciIdRe(
+                    QStringLiteral("\\s*\\[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\\]"));
+                name.remove(pciIdRe);
+                name.remove(QRegularExpression(QStringLiteral("\\s*\\(rev [^)]*\\)$")));
+                gpuName = cleanGpuName(name);
+                if (!gpuName.isEmpty())
+                    break;
+            }
+        }
+        if (gpuName.isEmpty())
+            gpuName = gpuFromDrmSysfs();
+        m_aboutGpu = gpuName.isEmpty() ? QStringLiteral("Unknown") : gpuName;
     }
 }
 
@@ -592,6 +837,7 @@ void SettingsBackend::refreshDebugState()
     const bool usbData = readTextFile(QStringLiteral("/sys/class/android_usb/android0/enable")) == QStringLiteral("0");
     const bool usbCharging = QFile::exists(vixenDebugPath(QStringLiteral("usb-charging-disabled")));
     const bool usbNetOff = QFile::exists(vixenDebugPath(QStringLiteral("usb-network-disabled")));
+    const bool disableGpu = QFile::exists(vixenDebugPath(QStringLiteral("disable-gpu-acceleration")));
     QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     shellSettings.sync();
     const bool bootLogs = shellSettings.value(QStringLiteral("bootLogs"), false).toBool();
@@ -601,7 +847,8 @@ void SettingsBackend::refreshDebugState()
         usbData == m_debugUsbDataDisabled &&
         usbCharging == m_debugUsbChargingDisabled &&
         bootLogs == m_debugBootLogs &&
-        usbNetOff == m_debugUsbNetworkingDisabled)
+        usbNetOff == m_debugUsbNetworkingDisabled &&
+        disableGpu == m_debugDisableGpuAcceleration)
         return;
     m_debugSmallCores = small;
     m_debugForceMaxBrightness = maxBright;
@@ -610,6 +857,7 @@ void SettingsBackend::refreshDebugState()
     m_debugUsbChargingDisabled = usbCharging;
     m_debugBootLogs = bootLogs;
     m_debugUsbNetworkingDisabled = usbNetOff;
+    m_debugDisableGpuAcceleration = disableGpu;
     emit debugChanged();
 }
 
@@ -693,6 +941,29 @@ void SettingsBackend::setDebugUsbNetworkingDisabled(bool disabled)
         showNotice(QStringLiteral("USB networking: ") + err);
         return;
     }
+    refreshDebugState();
+}
+
+void SettingsBackend::setDebugDisableGpuAcceleration(bool enabled)
+{
+    // Runtime marker read by VixenSystem when launching apps and by the
+    // browser wrapper. Written directly so the toggle also works on host
+    // desktop builds without the device-only vixen-debugctl helper.
+    QDir().mkpath(vixenDebugDir());
+    const QString marker = vixenDebugPath(QStringLiteral("disable-gpu-acceleration"));
+    bool ok = true;
+    if (enabled) {
+        QFile f(marker);
+        ok = f.open(QIODevice::WriteOnly);
+        if (ok) {
+            f.write("1\n");
+            f.close();
+        }
+    } else if (QFile::exists(marker)) {
+        ok = QFile::remove(marker);
+    }
+    if (!ok)
+        showNotice(QStringLiteral("GPU acceleration: could not update debug marker"));
     refreshDebugState();
 }
 

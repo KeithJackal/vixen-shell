@@ -38,6 +38,18 @@ stay in one tree with no device-only fork.
     the executable, standard `/sys/class/backlight/*` and
     `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
     graceful no-ops when device hardware or desktop services are absent.
+- **Dynamic aspect-aware scaling:** shell UI and every bundled Qt Quick app
+  share `qml/VixenViewport.qml` — one uniform scale factor fits the 720-wide
+  design space, so content is never stretched. Tall displays expand layouts
+  vertically, wide displays centre the phone-width content column, and
+  near-square displays expand horizontally when the app allows spanning
+  (override per app with `vixenHorizontalSpan: "allow" | "block"`). The
+  compositor sends live Wayland xdg configure sizes so apps rescale when the
+  shell window resizes, with a slight OutCubic transition when scaling
+  changes. The status bar always spans the full viewable width with left/right
+  groups anchored to the edges and a centred clock. Settings → Debug →
+  “Disable GPU acceleration” switches bundled apps to the Qt Quick software
+  renderer on their next launch (runtime marker; useful on host GPUs).
 - Bundled apps are built together with the shell and staged into
   `<data-dir>/apps/`: Music (GStreamer + TagLib), Files, Settings, Terminal,
   Notes (Qt 6 Quick + Wayland), and Browser (Python/GTK3/WebKit2GTK wrapper
@@ -75,6 +87,7 @@ Browser                    |  Notes                    |  Terminal
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
 | `src/shell-identity.h` | Shell name/version (`Vixen 1.4.0`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
+| `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenContextTransition.qml` | Shared motion contract and context-menu transition helper. |
 | `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
 | `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
@@ -218,6 +231,9 @@ Optional environment overrides (useful for tests and desktop setups):
 | `VIXEN_SETTINGS_CONF` | Config file used by `assets/boot/update-splash-links.sh`. |
 | `QSG_RENDER_LOOP` | Override the default `basic` render loop. |
 | `VIXEN_IDLE_TIMEOUT` | Override default idle timeout seconds on first run. |
+| `VIXEN_WINDOW_SIZE` | Host/test window size as `WxH` (e.g. `1280x720`, `1000x1000`, `540x1260`); the shell is also resizable live. |
+| `VIXEN_WINDOW_WIDTH`, `VIXEN_WINDOW_HEIGHT` | Individual host window dimensions (alternative to `VIXEN_WINDOW_SIZE`). |
+| `VIXEN_FULLSCREEN` | Set to `1` to start the host shell fullscreen. |
 
 Settings are stored through `QSettings("Vixen", "vixen-shell")` and
 `QSettings("Vixen", "vixen-settings")` (on the device: `/root/.config/Vixen/`;

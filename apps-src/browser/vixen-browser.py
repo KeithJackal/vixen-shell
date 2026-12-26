@@ -44,6 +44,15 @@ if not _RUNTIME_DIR:
 HOME_PATH = os.path.join(_RUNTIME_DIR, "vixen-browser-home.html")
 HOME_URI = "file://" + HOME_PATH
 WEB_ZOOM = 1.6
+DISABLE_GPU = os.environ.get("VIXEN_DISABLE_GPU", "0").lower() not in ("", "0", "false", "no")
+# Shared VixenViewport design space (see qml/VixenViewport.qml).
+BASE_WIDTH = 720
+BASE_HEIGHT = 1214
+STATUS_BAR_HEIGHT = 66
+NEAR_SQUARE_MIN = 0.75
+NEAR_SQUARE_MAX = 1.35
+# App override: allow horizontal content spanning on near-square displays.
+ALLOW_HORIZONTAL_SPAN = True
 
 ACCENT_COLORS = {
     "orange": "#e07030",
@@ -173,24 +182,35 @@ class VixenBrowser:
         self.css_provider = None
         self.write_home_file()
 
+        self.ui_scale = 1.0
+        self.content_width = BASE_WIDTH
+        self._resize_guard = False
         self.win = Gtk.Window(title="Browser")
         self.win.set_default_size(720, 1214)
         self.win.set_decorated(False)
         self.win.set_name("vixen-window")
         self.win.connect("destroy", self.on_destroy)
+        self.win.connect("size-allocate", self.on_size_allocate)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.win.add(root)
+        # Full-window background plus a centred content column. On wide displays
+        # the phone-width column is anchored in the centre; near-square displays
+        # may span horizontally per ALLOW_HORIZONTAL_SPAN (no stretch ever).
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.content.set_halign(Gtk.Align.CENTER)
+        self.content.set_size_request(BASE_WIDTH, -1)
+        root.pack_start(self.content, True, True, 0)
 
         toolbar = Gtk.EventBox()
         toolbar.set_name("vixen-toolbar")
-        toolbar_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        toolbar_col.set_border_width(8)
-        toolbar.add(toolbar_col)
-        root.pack_start(toolbar, False, False, 0)
+        self.toolbar_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.toolbar_col.set_border_width(8)
+        toolbar.add(self.toolbar_col)
+        self.content.pack_start(toolbar, False, False, 0)
 
-        url_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        toolbar_col.pack_start(url_row, False, False, 0)
+        self.url_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.toolbar_col.pack_start(self.url_row, False, False, 0)
 
         self.entry = Gtk.Entry()
         self.entry.set_placeholder_text("Search or enter address")
@@ -203,26 +223,25 @@ class VixenBrowser:
         self.entry.connect("activate", self.on_entry_activate)
         self.entry.connect("changed", self.on_entry_changed)
         self.entry.connect("focus-in-event", self.on_entry_focus)
-        url_row.pack_start(self.entry, True, True, 0)
+        self.url_row.pack_start(self.entry, True, True, 0)
 
         self.go_btn = Gtk.Button(label="Go")
         self.go_btn.get_style_context().add_class("vixen-go")
         self.go_btn.set_size_request(92, 64)
         self.go_btn.set_can_focus(False)
         self.go_btn.connect("clicked", lambda *_args: self.navigate_current())
-        url_row.pack_start(self.go_btn, False, False, 0)
+        self.url_row.pack_start(self.go_btn, False, False, 0)
 
-        nav_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                          homogeneous=True)
-        toolbar_col.pack_start(nav_row, False, False, 0)
+        self.nav_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                               homogeneous=True)
+        self.toolbar_col.pack_start(self.nav_row, False, False, 0)
         self.back_btn = self._nav_button("←", self.go_back)
         self.fwd_btn = self._nav_button("→", self.go_forward)
         self.reload_btn = self._nav_button("↻", self.reload_or_stop)
         self.home_btn = self._nav_button("⌂", self.show_home)
-        nav_row.pack_start(self.back_btn, True, True, 0)
-        nav_row.pack_start(self.fwd_btn, True, True, 0)
-        nav_row.pack_start(self.reload_btn, True, True, 0)
-        nav_row.pack_start(self.home_btn, True, True, 0)
+        self.nav_buttons = [self.back_btn, self.fwd_btn, self.reload_btn, self.home_btn]
+        for btn in self.nav_buttons:
+            self.nav_row.pack_start(btn, True, True, 0)
 
         self.view = WebKit2.WebView()
         self.view.set_hexpand(True)
@@ -261,7 +280,8 @@ class VixenBrowser:
             print("browser: settings warn:", exc, flush=True)
         try:
             settings.set_hardware_acceleration_policy(
-                WebKit2.HardwareAccelerationPolicy.ALWAYS
+                WebKit2.HardwareAccelerationPolicy.NEVER
+                if DISABLE_GPU else WebKit2.HardwareAccelerationPolicy.ALWAYS
             )
         except Exception:
             pass
@@ -282,8 +302,9 @@ class VixenBrowser:
             self.view.set_zoom_level(WEB_ZOOM)
         except Exception as exc:
             print("browser: zoom warn:", exc, flush=True)
-        root.pack_start(self.view, True, True, 0)
+        self.content.pack_start(self.view, True, True, 0)
 
+        self._css_scale = 1.0
         self.apply_css()
         self.update_nav()
         self.win.show_all()
@@ -317,6 +338,9 @@ class VixenBrowser:
 
     def css(self):
         p = self.palette
+        s = self.ui_scale
+        def sz(v):
+            return max(1, int(round(v * s)))
         return f"""
         #vixen-window {{
             background-color: {p['background']};
@@ -331,15 +355,15 @@ class VixenBrowser:
             background-color: {p['surface_low']};
             color: {p['text']};
             border: 1px solid {p['border']};
-            border-radius: 4px;
-            min-width: 60px;
-            min-height: 54px;
+            border-radius: {sz(4)}px;
+            min-width: {sz(60)}px;
+            min-height: {sz(54)}px;
             padding: 0;
             margin: 0;
             box-shadow: none;
             text-shadow: none;
             -gtk-icon-shadow: none;
-            font-size: 30px;
+            font-size: {sz(30)}px;
             font-weight: normal;
         }}
         button.vixen-nav:hover {{
@@ -358,15 +382,15 @@ class VixenBrowser:
             background-color: {p['accent']};
             color: {p['knob']};
             border: 1px solid {p['accent']};
-            border-radius: 4px;
-            min-width: 84px;
-            min-height: 60px;
-            padding: 0 10px;
+            border-radius: {sz(4)}px;
+            min-width: {sz(84)}px;
+            min-height: {sz(60)}px;
+            padding: 0 {sz(10)}px;
             margin: 0;
             box-shadow: none;
             text-shadow: none;
             -gtk-icon-shadow: none;
-            font-size: 26px;
+            font-size: {sz(26)}px;
             font-weight: bold;
         }}
         button.vixen-go:active {{
@@ -378,10 +402,10 @@ class VixenBrowser:
             background-color: {p['background']};
             color: {p['text']};
             border: 1px solid {p['border']};
-            border-radius: 4px;
-            min-height: 60px;
-            padding: 0 18px;
-            font-size: 28px;
+            border-radius: {sz(4)}px;
+            min-height: {sz(60)}px;
+            padding: 0 {sz(18)}px;
+            font-size: {sz(28)}px;
             box-shadow: none;
             caret-color: {p['accent']};
         }}
@@ -396,6 +420,41 @@ class VixenBrowser:
             background-color: {p['background']};
         }}
         """
+
+    def on_size_allocate(self, _widget, allocation):
+        w = max(1, allocation.width)
+        h = max(1, allocation.height)
+        scale = max(0.01, min(w / BASE_WIDTH, h / BASE_HEIGHT))
+        aspect = w / max(1.0, h + STATUS_BAR_HEIGHT * scale)
+        near_square = NEAR_SQUARE_MIN <= aspect <= NEAR_SQUARE_MAX
+        wider_than_base = (w / scale) > BASE_WIDTH + 0.5
+        allow_span = (ALLOW_HORIZONTAL_SPAN and near_square and wider_than_base)
+        logical_w = w / scale
+        content_logical_w = logical_w if allow_span else min(logical_w, BASE_WIDTH)
+        content_w = max(1, int(round(content_logical_w * scale)))
+        changed = (abs(scale - self.ui_scale) > 0.01 or content_w != self.content_width)
+        self.ui_scale = scale
+        self.content_width = content_w
+        self.content.set_size_request(content_w, -1)
+        if abs(scale - getattr(self, "_css_scale", 1.0)) > 0.01:
+            self._css_scale = scale
+            self.toolbar_col.set_border_width(max(1, int(round(8 * scale))))
+            self.toolbar_col.set_spacing(max(1, int(round(6 * scale))))
+            self.url_row.set_spacing(max(1, int(round(8 * scale))))
+            self.nav_row.set_spacing(max(1, int(round(8 * scale))))
+            self.go_btn.set_size_request(max(1, int(round(92 * scale))),
+                                         max(1, int(round(64 * scale))))
+            for btn in self.nav_buttons:
+                btn.set_size_request(max(1, int(round(72 * scale))),
+                                     max(1, int(round(58 * scale))))
+            try:
+                self.view.set_zoom_level(WEB_ZOOM * scale)
+            except Exception:
+                pass
+            self.apply_css()
+        elif changed:
+            self.content.queue_resize()
+        return False
 
     def apply_css(self):
         screen = Gdk.Screen.get_default()

@@ -19,6 +19,23 @@ if [ -d /opt/mali/lib ]; then
     # Mali is OpenGL ES only; tell GTK/GDK to use a GLES context.
     export GDK_GL=gles
 fi
+# Settings > Debug: runtime software-rendering marker (same debug dir rules as
+# src/vixen-paths.h). Also honor an explicit VIXEN_DISABLE_GPU=1 override.
+DEBUG_DIR="${VIXEN_DEBUG_DIR:-}"
+if [ -z "$DEBUG_DIR" ]; then
+    if [ -d /run ] && [ -w /run ]; then
+        DEBUG_DIR=/run/vixen-debug
+    else
+        DEBUG_DIR="${XDG_RUNTIME_DIR:-/tmp}/vixen-debug"
+    fi
+fi
+if [ -f "$DEBUG_DIR/disable-gpu-acceleration" ] || [ "${VIXEN_DISABLE_GPU:-0}" = "1" ]; then
+    export VIXEN_DISABLE_GPU=1
+    export WEBKIT_DISABLE_COMPOSITING_MODE=1
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export GDK_GL=disable
+fi
 export GDK_BACKEND=wayland
 export GTK_IM_MODULE=wayland
 export NO_AT_BRIDGE=1

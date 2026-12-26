@@ -121,6 +121,39 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    // Host/test display overrides: VIXEN_WINDOW_SIZE=WxH, VIXEN_WINDOW_WIDTH,
+    // VIXEN_WINDOW_HEIGHT, VIXEN_FULLSCREEN=1.  On the device EGLFS owns the
+    // panel geometry; on desktop these make it easy to exercise 16:9, 9:21,
+    // 1:1 and arbitrary window sizes with the same shell binary.
+    {
+        int targetW = 0, targetH = 0;
+        const QString sizeSpec = qEnvironmentVariable("VIXEN_WINDOW_SIZE");
+        if (!sizeSpec.isEmpty()) {
+            const QStringList parts = sizeSpec.toLower().split(QLatin1Char('x'));
+            if (parts.size() == 2) {
+                targetW = parts.at(0).toInt();
+                targetH = parts.at(1).toInt();
+            }
+        }
+        const int envW = qEnvironmentVariableIntValue("VIXEN_WINDOW_WIDTH");
+        const int envH = qEnvironmentVariableIntValue("VIXEN_WINDOW_HEIGHT");
+        if (envW > 0) targetW = envW;
+        if (envH > 0) targetH = envH;
+        const bool wantFullscreen = qEnvironmentVariableIsSet("VIXEN_FULLSCREEN")
+                && qEnvironmentVariable("VIXEN_FULLSCREEN") != QLatin1String("0");
+        // The QML root object is the WaylandCompositor, not the Window, so
+        // apply geometry overrides to every QQuickWindow in the engine (the
+        // shell's Window is the only one).
+        for (QWindow *w : QGuiApplication::allWindows()) {
+            if (auto *qw = qobject_cast<QQuickWindow *>(w)) {
+                if (targetW > 0 && targetH > 0)
+                    qw->resize(targetW, targetH);
+                if (wantFullscreen)
+                    qw->showFullScreen();
+            }
+        }
+    }
+
     auto stopSplash = [&splashTimer, &splashFd]() {
         if (splashTimer.isActive())
             splashTimer.stop();

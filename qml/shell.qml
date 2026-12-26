@@ -6,6 +6,7 @@ import QtQuick.VirtualKeyboard
 import QtWayland.Compositor
 import QtWayland.Compositor.XdgShell
 import QtQuick.Effects
+import "qml"
 import "qml/VixenMotion.js" as VixenMotion
 
 /*
@@ -56,6 +57,7 @@ WaylandCompositor {
             property bool appHasContent: false
             property string appLaunchError: ""
             property var surfaceModel: shellSurfaces
+            property var surfaceToplevels: []
             property real backDragX: 0
             property bool backGestureActive: false
             property bool backAnimating: false
@@ -68,11 +70,11 @@ WaylandCompositor {
             property bool homeGestureActive: false
             property bool homeAnimating: false
             property bool homeCompleting: false
-            readonly property real homeTravel: root.height - 66
+            readonly property real homeTravel: root.logicalHeight - 66
             readonly property real homeProgress: Math.max(0, Math.min(1, root.homeDragY / root.homeTravel))
             property bool keyboardOpen: false
             property bool keyboardClosing: false
-            readonly property real backProgress: Math.max(0, Math.min(1, root.backDragX / root.width))
+            readonly property real backProgress: Math.max(0, Math.min(1, root.backDragX / root.logicalWidth))
             property string clockText: Qt.formatTime(new Date(), "HH:mm")
             property string dateText: Qt.formatDate(new Date(), "dddd, d MMMM")
             property string greetingText: root.greetingForHour(new Date().getHours())
@@ -104,6 +106,36 @@ WaylandCompositor {
             property color textMutedColor: VixenSystem.textMutedColor
             property color textFaintColor: VixenSystem.textFaintColor
             property color knobColor: VixenSystem.knobColor
+            // Dynamic aspect-aware scaling (shared VixenViewport). The shell
+            // design space is 720x1280; apps use 720x1214 below the status bar.
+            // Override "block" to keep a centred 720-wide column near 1:1.
+            property string vixenHorizontalSpan: "allow"
+            property bool uiReady: false
+            VixenViewport {
+                id: vp
+                windowWidth: 720
+                windowHeight: 1280
+                baseWidth: 720
+                baseHeight: 1280
+                statusBarHeight: 0
+                horizontalSpan: root.vixenHorizontalSpan
+                transitionsEnabled: root.uiReady
+            }
+            readonly property real uiScale: vp.scale
+            readonly property real logicalWidth: vp.logicalWidth
+            readonly property real logicalHeight: vp.logicalHeight
+            readonly property real contentWidth: vp.contentWidth
+            readonly property real contentX: vp.contentX
+            readonly property real displayAspect: vp.aspectRatio
+            readonly property real verticalExtra: Math.max(0, root.logicalHeight - 1280)
+            readonly property real statusBarHeightLogical: 66
+            readonly property real statusBarPx: root.statusBarHeightLogical * root.uiScale
+            // Use the instant target scale for Wayland surface geometry so
+            // clients are configured to the exact physical viewport while the
+            // shell chrome eases to its new scale.
+            readonly property real targetStatusBarPx: root.statusBarHeightLogical * vp.targetScale
+            readonly property real appViewportY: Math.round(root.targetStatusBarPx)
+            readonly property real appViewportHeight: Math.max(1, root.height - root.appViewportY)
             readonly property string wallpaperSource: VixenSystem.wallpaperSource
             property bool splashActive: false
             property bool shellRevealed: false
@@ -209,9 +241,11 @@ WaylandCompositor {
             }
 
             Component.onCompleted: {
+                root.syncViewportSize()
                 root.prepareBootSequence()
                 root.visible = true
                 Qt.callLater(root.startBootSequence)
+                Qt.callLater(function() { root.uiReady = true })
             }
 
             onFrameSwapped: {
@@ -374,6 +408,11 @@ WaylandCompositor {
                     root.appHasSurface = false
                     root.appHasContent = false
                 }
+                if (index >= 0 && index < root.surfaceToplevels.length) {
+                    var list = root.surfaceToplevels.slice()
+                    list.splice(index, 1)
+                    root.surfaceToplevels = list
+                }
                 shellSurfaces.remove(index)
             }
 
@@ -419,6 +458,39 @@ WaylandCompositor {
             function chargeStatusLow(pct, status) {
                 var s = (status || "").toLowerCase()
                 return pct >= 0 && pct <= 20 && s !== "charging" && s !== "full"
+            }
+
+            // Tell every Wayland app the current full app viewport size (the
+            // area below the scaled status bar). Apps apply the same uniform
+            // VixenViewport scaling/centring rules locally, so their content
+            // never stretches even when the compositor window is resized.
+            function configureToplevel(toplevel) {
+                if (!toplevel)
+                    return
+                var w = Math.max(1, Math.round(root.width))
+                var h = Math.max(1, Math.round(root.appViewportHeight))
+                toplevel.sendConfigure(Qt.size(w, h), [])
+            }
+
+            function reconfigureSurfaces() {
+                for (var i = 0; i < root.surfaceToplevels.length; ++i)
+                    root.configureToplevel(root.surfaceToplevels[i])
+            }
+
+            function syncViewportSize() {
+                if (vp.windowWidth !== root.width)
+                    vp.windowWidth = root.width
+                if (vp.windowHeight !== root.height)
+                    vp.windowHeight = root.height
+            }
+
+            onWidthChanged: {
+                root.syncViewportSize()
+                root.reconfigureSurfaces()
+            }
+            onHeightChanged: {
+                root.syncViewportSize()
+                root.reconfigureSurfaces()
             }
 
             Timer {
@@ -899,11 +971,36 @@ WaylandCompositor {
                 }
             }
 
-            // All regular shell UI fades in under the boot splash overlay.
+            // Opaque full-window backdrop: guarantees the shell surface has
+            // a solid theme colour on desktop compositors even when GPU/alpha
+            // buffers are involved.
+            Rectangle {
+                id: rootBackground
+                z: -100
+                anchors.fill: parent
+                color: root.backgroundColor
+            }
+
+            // Non-visual opacity holder shared by the shell layers for the boot
+            // crossfade. Visual layers are split so physical-resolution app
+            // surfaces sit between the Home/backdrop layer and the overlays.
             Item {
                 id: shellRoot
-                anchors.fill: parent
+                visible: false
                 opacity: root.shellRevealed ? 1 : 0
+            }
+
+            // Back layer: wallpaper, app backdrop, Home, back reveal, placeholder.
+            Item {
+                id: backStage
+                z: 0
+                x: root.contentX * root.uiScale
+                y: 0
+                width: root.contentWidth
+                height: root.logicalHeight
+                scale: root.uiScale
+                transformOrigin: Item.TopLeft
+                opacity: shellRoot.opacity
                 enabled: !root.splashActive
 
             // Home/status-bar wallpaper (lock screen draws its own copy so it
@@ -918,8 +1015,8 @@ WaylandCompositor {
                 Image {
                     anchors.fill: parent
                     source: root.wallpaperSource
-                    sourceSize.width: root.width
-                    sourceSize.height: root.height
+                    sourceSize.width: root.logicalWidth
+                    sourceSize.height: root.logicalHeight
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: true
@@ -940,7 +1037,7 @@ WaylandCompositor {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: statusBar.height
+                height: root.statusBarHeightLogical
                 color: root.backgroundColor
                 opacity: root.appBackdropOpacity
                 visible: opacity > 0
@@ -949,6 +1046,336 @@ WaylandCompositor {
                        + root.backInternalDragX
                 }
             }
+
+            // Home screen
+            Item {
+                id: home
+                anchors.top: parent.top
+                anchors.topMargin: root.statusBarHeightLogical
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                visible: root.activeApp === "" || root.backGestureActive || root.homeGestureActive || opacity > 0
+                opacity: (root.activeApp === "" || root.backGestureActive || root.homeGestureActive) ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                Column {
+                    id: homeHeader
+                    anchors.top: parent.top
+                    anchors.topMargin: 24 + root.verticalExtra * 0.20
+                    anchors.left: parent.left
+                    anchors.leftMargin: 32
+                    anchors.right: parent.right
+                    anchors.rightMargin: 32
+                    spacing: 0
+
+                    Text {
+                        text: root.greetingText
+                        color: root.textSecondaryColor
+                        font.pixelSize: 28
+                    }
+
+                    Text {
+                        text: root.clockText
+                        color: root.textPrimaryColor
+                        font.pixelSize: 128
+                        font.weight: Font.Light
+                    }
+
+                    Text {
+                        text: root.dateText
+                        color: root.accentColor
+                        font.pixelSize: 30
+                    }
+                }
+
+                Column {
+                    id: appList
+                    anchors.top: homeHeader.bottom
+                    anchors.topMargin: 42 + root.verticalExtra * 0.15
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 32
+                    anchors.rightMargin: 32
+                    spacing: 12 + root.verticalExtra * 0.08
+
+                    Repeater {
+                        // Tile commands keep the device path form; launchApp()
+                        // resolves the /opt/vixen-qt/ prefix to VixenSystem.dataDir.
+                        model: ListModel {
+                            ListElement { title: "Music"; icon: "app-music"; appId: "music"; command: "/opt/vixen-qt/apps/vixen-music" }
+                            ListElement { title: "Files"; icon: "app-files"; appId: "files"; command: "/opt/vixen-qt/apps/vixen-files" }
+                            ListElement { title: "Browser"; icon: "app-browser"; appId: "browser"; command: "/opt/vixen-qt/apps/vixen-browser" }
+                            ListElement { title: "Notes"; icon: "app-notes"; appId: "notes"; command: "/opt/vixen-qt/apps/vixen-notes" }
+                            ListElement { title: "Settings"; icon: "app-settings"; appId: "settings"; command: "/opt/vixen-qt/apps/vixen-settings" }
+                            ListElement { title: "Terminal"; icon: "app-terminal"; appId: "terminal"; command: "/opt/vixen-qt/apps/vixen-terminal" }
+                        }
+
+                        Item {
+                            id: appRow
+                            width: appList.width
+                            height: 92
+                            opacity: rowMouse.pressed ? 0.55 : 1.0
+                            Behavior on opacity { NumberAnimation { duration: 90 } }
+
+                            Image {
+                                id: appIcon
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 42
+                                height: 42
+                                source: root.dataDirUrl + "/icons/apps/" + icon + "-" + root.accentName + ".svg"
+                                sourceSize.width: 42
+                                sourceSize.height: 42
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                            }
+
+                            Text {
+                                anchors.left: appIcon.right
+                                anchors.leftMargin: 24
+                                anchors.right: rowChevron.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !(appId === "music" && VixenSystem.nowPlayingVisible)
+                                text: title
+                                color: root.textPrimaryColor
+                                font.pixelSize: 33
+                                elide: Text.ElideRight
+                            }
+
+                            NowPlayingTicker {
+                                id: musicTicker
+                                anchors.left: appIcon.right
+                                anchors.leftMargin: 24
+                                anchors.right: rowChevron.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 64
+                                visible: appId === "music" && home.visible && VixenSystem.nowPlayingVisible
+                            }
+
+                            Text {
+                                id: rowChevron
+                                anchors.right: parent.right
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\u203a"
+                                color: root.accentColor
+                                opacity: 0.55
+                                font.pixelSize: 34
+                            }
+
+                            MouseArea {
+                                id: rowMouse
+                                anchors.fill: parent
+                                onClicked: {
+                                    root.launchAppFromTile(title, appId, command)
+                                }
+                            }
+                        }
+                    }
+                }
+
+            }
+
+            // Global in-app back gesture backing + chevron (revealed behind
+            // the sliding app surface while an app handles back internally).
+            Item {
+                id: globalBackReveal
+                anchors.fill: parent
+                visible: root.backInternalDragX > 0.5
+
+                Rectangle {
+                    x: root.backInternalDragX / 2 - width / 2
+                    y: root.statusBarHeightLogical + (root.logicalHeight - root.statusBarHeightLogical) / 2 - height / 2
+                    width: 92
+                    height: 92
+                    radius: 46
+                    color: root.surfaceColor
+                    border.color: root.borderColor
+                    border.width: 1
+                    opacity: Math.min(1.0, root.backInternalDragX / 104)
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 34
+                        height: 58
+                        source: root.dataDirUrl + "/icons/back-chevron-" + root.accentName + ".svg"
+                        sourceSize.width: 34
+                        sourceSize.height: 58
+                        smooth: true
+                    }
+                }
+            }
+
+            // Placeholder app view shown until a real Wayland app surfaces.
+            Rectangle {
+                anchors.top: parent.top
+                anchors.topMargin: root.statusBarHeightLogical
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                visible: opacity > 0 || (root.activeApp !== "" && !root.appHasContent)
+                opacity: (root.activeApp !== "" && !root.appHasContent) ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                color: root.backgroundColor
+                transform: [
+                    Translate {
+                        x: (root.activeApp !== "" && root.backGestureActive ? root.backDragX : 0) + root.backInternalDragX
+                        y: root.homeGestureActive ? -root.homeDragY : 0
+                    },
+                    Scale {
+                        origin.x: root.logicalWidth / 2
+                        origin.y: root.logicalHeight - root.statusBarHeightLogical
+                        xScale: 1.0
+                        yScale: 1.0 - (root.homeGestureActive ? root.homeProgress * 0.05 : 0)
+                    }
+                ]
+
+                Image {
+                    anchors.centerIn: parent
+                    width: 120
+                    height: 120
+                    source: {
+                        if (root.activeApp === "")
+                            return ""
+                        var appIconId = root.activeAppId !== ""
+                                        ? root.activeAppId
+                                        : root.activeApp.toLowerCase()
+                        return root.dataDirUrl + "/icons/apps/app-" + appIconId + "-" + root.accentName + ".svg"
+                    }
+                    sourceSize.width: 120
+                    sourceSize.height: 120
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                }
+            }
+
+                // Back-layer wrapper closes; app surfaces sit above it.
+            }
+
+            // Wayland client surfaces in physical pixels, rendered 1:1 between
+            // the back and front shell layers. Each app receives the full app
+            // viewport size and applies its own VixenViewport policy overlay.
+            Item {
+                id: appSurfaceLayer
+                z: 10
+                x: 0
+                y: 0
+                width: root.width
+                height: root.height
+                opacity: shellRoot.opacity
+                enabled: !root.splashActive
+                clip: true
+
+                Repeater {
+                    model: root.surfaceModel
+                    Item {
+                        id: surfaceContainer
+                        x: 0
+                        y: root.appViewportY
+                        width: root.width
+                        height: root.appViewportHeight
+                        opacity: root.internalBackOpacity
+                        visible: root.activeApp !== ""
+                        property int modelIndex: index
+
+                        ShellSurfaceItem {
+                            id: shellItem
+                            anchors.fill: parent
+                            shellSurface: model.shellSurface
+                            autoCreatePopupItems: true
+                            opacity: 0
+                            visible: opacity > 0
+                            transform: [
+                                Translate {
+                                    x: ((root.activeApp !== "" && root.backGestureActive ? root.backDragX : 0)
+                                        + root.backInternalDragX) * root.uiScale
+                                    y: -(root.homeGestureActive ? root.homeDragY : 0) * root.uiScale
+                                },
+                                Scale {
+                                    origin.x: surfaceContainer.width / 2
+                                    origin.y: surfaceContainer.height
+                                    xScale: 1.0
+                                    yScale: 1.0 - (root.homeGestureActive ? root.homeProgress * 0.05 : 0)
+                                }
+                            ]
+
+                        // Reveal the app UI with a short crossfade once the client
+                        // has actually committed content, so it fades in over the
+                        // loading icon's fade-out instead of snapping on top of it.
+                        function fadeInIfReady() {
+                            if (root.activeApp === "" || !surface || !surface.hasContent)
+                                return
+                            root.appHasContent = true
+                            if (opacity >= 1 && !surfaceFadeIn.running)
+                                return
+                            surfaceFadeIn.stop()
+                            shellItem.opacity = 0
+                            surfaceFadeIn.start()
+                        }
+
+                        NumberAnimation {
+                            id: surfaceFadeIn
+                            target: shellItem
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: 200
+                            easing.type: Easing.OutCubic
+                        }
+
+                        Component.onCompleted: {
+                            if (surface) takeFocus()
+                            Qt.callLater(shellItem.fadeInIfReady)
+                        }
+                        Connections {
+                            target: shellItem.surface
+                            function onHasContentChanged() {
+                                if (shellItem.surface && shellItem.surface.hasContent)
+                                    shellItem.fadeInIfReady()
+                            }
+                        }
+                        Connections {
+                            target: root
+                            function onActiveAppChanged() {
+                                if (root.activeApp === "") {
+                                    surfaceFadeIn.stop()
+                                    shellItem.opacity = 0
+                                } else {
+                                    Qt.callLater(shellItem.fadeInIfReady)
+                                }
+                            }
+                        }
+                        onSurfaceChanged: {
+                            if (surface) Qt.callLater(takeFocus)
+                            Qt.callLater(shellItem.fadeInIfReady)
+                        }
+                        onSurfaceDestroyed: root.removeAppSurface(surfaceContainer.modelIndex)
+                        }
+                    }
+                }
+
+            }
+
+            // Status bar layer: always spans the full physical width of the
+            // viewable area (uniformly scaled, never stretched). Its left/right
+            // groups anchor to the display edges and the clock stays centred.
+            Item {
+                id: statusStage
+                z: 15
+                x: 0
+                y: 0
+                width: root.logicalWidth
+                height: root.logicalHeight
+                scale: root.uiScale
+                transformOrigin: Item.TopLeft
+                opacity: shellRoot.opacity
+                enabled: !root.splashActive
+                visible: !root.quickSettingsOpen && !root.powerMenuOpen
+                         && (!root.locked || root.lockDragY > 0.5 || root.lockAnimating)
 
             // Status bar
             Rectangle {
@@ -1220,297 +1647,20 @@ WaylandCompositor {
                 }
             }
 
-            // Home screen
+            }
+
+            // Front layer: gesture areas and centred shell overlays.
             Item {
-                id: home
-                anchors.top: statusBar.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                visible: root.activeApp === "" || root.backGestureActive || root.homeGestureActive || opacity > 0
-                opacity: (root.activeApp === "" || root.backGestureActive || root.homeGestureActive) ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                Column {
-                    id: homeHeader
-                    anchors.top: parent.top
-                    anchors.topMargin: 24
-                    anchors.left: parent.left
-                    anchors.leftMargin: 32
-                    anchors.right: parent.right
-                    anchors.rightMargin: 32
-                    spacing: 0
-
-                    Text {
-                        text: root.greetingText
-                        color: root.textSecondaryColor
-                        font.pixelSize: 28
-                    }
-
-                    Text {
-                        text: root.clockText
-                        color: root.textPrimaryColor
-                        font.pixelSize: 128
-                        font.weight: Font.Light
-                    }
-
-                    Text {
-                        text: root.dateText
-                        color: root.accentColor
-                        font.pixelSize: 30
-                    }
-                }
-
-                Column {
-                    id: appList
-                    anchors.top: homeHeader.bottom
-                    anchors.topMargin: 42
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: 32
-                    anchors.rightMargin: 32
-                    spacing: 12
-
-                    Repeater {
-                        // Tile commands keep the device path form; launchApp()
-                        // resolves the /opt/vixen-qt/ prefix to VixenSystem.dataDir.
-                        model: ListModel {
-                            ListElement { title: "Music"; icon: "app-music"; appId: "music"; command: "/opt/vixen-qt/apps/vixen-music" }
-                            ListElement { title: "Files"; icon: "app-files"; appId: "files"; command: "/opt/vixen-qt/apps/vixen-files" }
-                            ListElement { title: "Browser"; icon: "app-browser"; appId: "browser"; command: "/opt/vixen-qt/apps/vixen-browser" }
-                            ListElement { title: "Notes"; icon: "app-notes"; appId: "notes"; command: "/opt/vixen-qt/apps/vixen-notes" }
-                            ListElement { title: "Settings"; icon: "app-settings"; appId: "settings"; command: "/opt/vixen-qt/apps/vixen-settings" }
-                            ListElement { title: "Terminal"; icon: "app-terminal"; appId: "terminal"; command: "/opt/vixen-qt/apps/vixen-terminal" }
-                        }
-
-                        Item {
-                            id: appRow
-                            width: appList.width
-                            height: 92
-                            opacity: rowMouse.pressed ? 0.55 : 1.0
-                            Behavior on opacity { NumberAnimation { duration: 90 } }
-
-                            Image {
-                                id: appIcon
-                                anchors.left: parent.left
-                                anchors.leftMargin: 4
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 42
-                                height: 42
-                                source: root.dataDirUrl + "/icons/apps/" + icon + "-" + root.accentName + ".svg"
-                                sourceSize.width: 42
-                                sourceSize.height: 42
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                            }
-
-                            Text {
-                                anchors.left: appIcon.right
-                                anchors.leftMargin: 24
-                                anchors.right: rowChevron.left
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: !(appId === "music" && VixenSystem.nowPlayingVisible)
-                                text: title
-                                color: root.textPrimaryColor
-                                font.pixelSize: 33
-                                elide: Text.ElideRight
-                            }
-
-                            NowPlayingTicker {
-                                id: musicTicker
-                                anchors.left: appIcon.right
-                                anchors.leftMargin: 24
-                                anchors.right: rowChevron.left
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 64
-                                visible: appId === "music" && home.visible && VixenSystem.nowPlayingVisible
-                            }
-
-                            Text {
-                                id: rowChevron
-                                anchors.right: parent.right
-                                anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "\u203a"
-                                color: root.accentColor
-                                opacity: 0.55
-                                font.pixelSize: 34
-                            }
-
-                            MouseArea {
-                                id: rowMouse
-                                anchors.fill: parent
-                                onClicked: {
-                                    root.launchAppFromTile(title, appId, command)
-                                }
-                            }
-                        }
-                    }
-                }
-
-            }
-
-            // Global in-app back gesture backing + chevron (revealed behind
-            // the sliding app surface while an app handles back internally).
-            Item {
-                id: globalBackReveal
-                anchors.fill: parent
-                visible: root.backInternalDragX > 0.5
-
-                Rectangle {
-                    x: root.backInternalDragX / 2 - width / 2
-                    y: statusBar.height + (root.height - statusBar.height) / 2 - height / 2
-                    width: 92
-                    height: 92
-                    radius: 46
-                    color: root.surfaceColor
-                    border.color: root.borderColor
-                    border.width: 1
-                    opacity: Math.min(1.0, root.backInternalDragX / 104)
-
-                    Image {
-                        anchors.centerIn: parent
-                        width: 34
-                        height: 58
-                        source: root.dataDirUrl + "/icons/back-chevron-" + root.accentName + ".svg"
-                        sourceSize.width: 34
-                        sourceSize.height: 58
-                        smooth: true
-                    }
-                }
-            }
-
-            // Placeholder app view shown until a real Wayland app surfaces.
-            Rectangle {
-                anchors.top: statusBar.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                visible: opacity > 0 || (root.activeApp !== "" && !root.appHasContent)
-                opacity: (root.activeApp !== "" && !root.appHasContent) ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                color: root.backgroundColor
-                transform: [
-                    Translate {
-                        x: (root.activeApp !== "" && root.backGestureActive ? root.backDragX : 0) + root.backInternalDragX
-                        y: root.homeGestureActive ? -root.homeDragY : 0
-                    },
-                    Scale {
-                        origin.x: root.width / 2
-                        origin.y: root.height - statusBar.height
-                        xScale: 1.0
-                        yScale: 1.0 - (root.homeGestureActive ? root.homeProgress * 0.05 : 0)
-                    }
-                ]
-
-                Image {
-                    anchors.centerIn: parent
-                    width: 120
-                    height: 120
-                    source: {
-                        if (root.activeApp === "")
-                            return ""
-                        var appIconId = root.activeAppId !== ""
-                                        ? root.activeAppId
-                                        : root.activeApp.toLowerCase()
-                        return root.dataDirUrl + "/icons/apps/app-" + appIconId + "-" + root.accentName + ".svg"
-                    }
-                    sourceSize.width: 120
-                    sourceSize.height: 120
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                }
-            }
-
-            // Wayland client surfaces (full-screen area below status bar)
-            Repeater {
-                model: root.surfaceModel
-                Item {
-                    id: surfaceContainer
-                    x: 0
-                    y: statusBar.height
-                    width: root.width
-                    height: root.height - statusBar.height
-                    opacity: root.internalBackOpacity
-                    visible: root.activeApp !== ""
-                    property int modelIndex: index
-
-                    ShellSurfaceItem {
-                        id: shellItem
-                        anchors.fill: parent
-                        shellSurface: model.shellSurface
-                        autoCreatePopupItems: true
-                        opacity: 0
-                        visible: opacity > 0
-                    transform: [
-                        Translate {
-                            x: (root.activeApp !== "" && root.backGestureActive ? root.backDragX : 0) + root.backInternalDragX
-                            y: root.homeGestureActive ? -root.homeDragY : 0
-                        },
-                        Scale {
-                            origin.x: root.width / 2
-                            origin.y: root.height - statusBar.height
-                            xScale: 1.0
-                            yScale: 1.0 - (root.homeGestureActive ? root.homeProgress * 0.05 : 0)
-                        }
-                    ]
-
-                    // Reveal the app UI with a short crossfade once the client
-                    // has actually committed content, so it fades in over the
-                    // loading icon's fade-out instead of snapping on top of it.
-                    function fadeInIfReady() {
-                        if (root.activeApp === "" || !surface || !surface.hasContent)
-                            return
-                        root.appHasContent = true
-                        if (opacity >= 1 && !surfaceFadeIn.running)
-                            return
-                        surfaceFadeIn.stop()
-                        shellItem.opacity = 0
-                        surfaceFadeIn.start()
-                    }
-
-                    NumberAnimation {
-                        id: surfaceFadeIn
-                        target: shellItem
-                        property: "opacity"
-                        from: 0
-                        to: 1
-                        duration: 200
-                        easing.type: Easing.OutCubic
-                    }
-
-                    Component.onCompleted: {
-                        if (surface) takeFocus()
-                        Qt.callLater(shellItem.fadeInIfReady)
-                    }
-                    Connections {
-                        target: shellItem.surface
-                        function onHasContentChanged() {
-                            if (shellItem.surface && shellItem.surface.hasContent)
-                                shellItem.fadeInIfReady()
-                        }
-                    }
-                    Connections {
-                        target: root
-                        function onActiveAppChanged() {
-                            if (root.activeApp === "") {
-                                surfaceFadeIn.stop()
-                                shellItem.opacity = 0
-                            } else {
-                                Qt.callLater(shellItem.fadeInIfReady)
-                            }
-                        }
-                    }
-                    onSurfaceChanged: {
-                        if (surface) Qt.callLater(takeFocus)
-                        Qt.callLater(shellItem.fadeInIfReady)
-                    }
-                    onSurfaceDestroyed: root.removeAppSurface(surfaceContainer.modelIndex)
-                    }
-                }
-            }
+                id: frontStage
+                z: 20
+                x: root.contentX * root.uiScale
+                y: 0
+                width: root.contentWidth
+                height: root.logicalHeight
+                scale: root.uiScale
+                transformOrigin: Item.TopLeft
+                opacity: shellRoot.opacity
+                enabled: !root.splashActive
 
             // Left-edge interactive back swipe.
             // If the app can handle back internally (universal org.vixen.App
@@ -1572,7 +1722,7 @@ WaylandCompositor {
                         // ignoring off-axis jitter for the rest of the swipe.
                         gestureLocked = true
                     }
-                    var dx = Math.max(0, Math.min(root.width, rawDx))
+                    var dx = Math.max(0, Math.min(root.logicalWidth, rawDx))
                     peakDx = Math.max(peakDx, dx)
                     var now = Date.now()
                     var dt = now - lastTime
@@ -1585,7 +1735,7 @@ WaylandCompositor {
                         return
                     if (root.backInternal) {
                         internalDx = dx
-                        var progress = Math.max(0, Math.min(1, dx / root.width))
+                        var progress = Math.max(0, Math.min(1, dx / root.logicalWidth))
                         root.backInternalDragX = progress * 260
                         var fade = Math.min(1, internalDx / VixenMotion.contextBackFadeMaxDistance)
                         root.internalBackOpacity = 1.0 - (1.0 - VixenMotion.contextBackFadeMinOpacity) * fade
@@ -1615,13 +1765,13 @@ WaylandCompositor {
                         root.backGestureActive = false
                         root.backInternal = false
                         root.backIgnored = false
-                        if (startGlobalY < statusBar.height + 12 && root.activeApp !== "")
+                        if (startGlobalY < root.statusBarHeightLogical + 12 && root.activeApp !== "")
                             root.handleBack()
                         return
                     }
                     var dx = root.backInternal ? internalDx : root.backDragX
                     var peak = Math.max(dx, peakDx)
-                    var triggered = peak > root.width * 0.18 || (velocity > 0.35 && peak > 40)
+                    var triggered = peak > root.logicalWidth * 0.18 || (velocity > 0.35 && peak > 40)
                     if (root.backInternal) {
                         if (triggered && !VixenSystem.appGoBack())
                             root.goHome(true)
@@ -1637,7 +1787,7 @@ WaylandCompositor {
                     if (triggered) {
                         root.backAnimating = true
                         root.backCompleting = true
-                        backAnim.to = root.width
+                        backAnim.to = root.logicalWidth
                         backAnim.restart()
                         backCompleteTimer.restart()
                     } else {
@@ -2210,8 +2360,8 @@ WaylandCompositor {
                     anchors.fill: parent
                     visible: root.wallpaperSource !== ""
                     source: root.wallpaperSource
-                    sourceSize.width: root.width
-                    sourceSize.height: root.height
+                    sourceSize.width: root.logicalWidth
+                    sourceSize.height: root.logicalHeight
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: true
@@ -2227,7 +2377,7 @@ WaylandCompositor {
                 Column {
                     id: lockHeader
                     anchors.top: parent.top
-                    anchors.topMargin: statusBar.height + 24
+                    anchors.topMargin: root.statusBarHeightLogical + 24 + root.verticalExtra * 0.20
                     anchors.left: parent.left
                     anchors.leftMargin: 32
                     anchors.right: parent.right
@@ -2261,7 +2411,7 @@ WaylandCompositor {
                     id: lockNowPlaying
                     visible: VixenSystem.nowPlayingVisible
                     anchors.top: lockHeader.bottom
-                    anchors.topMargin: 42
+                    anchors.topMargin: 42 + root.verticalExtra * 0.15
                     anchors.left: parent.left
                     anchors.leftMargin: 32
                     width: parent.width - 64
@@ -2402,7 +2552,7 @@ WaylandCompositor {
                         if (!pressed || !swipeArmed)
                             return
                         var gy = mapToItem(null, mouse.x, mouse.y).y
-                        var dy = Math.max(0, Math.min(root.height, startY - gy))
+                        var dy = Math.max(0, Math.min(root.logicalHeight, startY - gy))
                         peakDy = Math.max(peakDy, dy)
                         var now = Date.now()
                         var dt = now - lastTime
@@ -2418,10 +2568,10 @@ WaylandCompositor {
                             return
                         swipeArmed = false
                         var peak = Math.max(root.lockDragY, peakDy)
-                        if (peak > root.height * 0.10 || (velocity > 0.30 && peak > 30)) {
+                        if (peak > root.logicalHeight * 0.10 || (velocity > 0.30 && peak > 30)) {
                             root.lockAnimating = true
                             root.lockCompleting = true
-                            lockAnim.to = root.height
+                            lockAnim.to = root.logicalHeight
                             lockAnim.restart()
                             lockCompleteTimer.restart()
                         } else {
@@ -2695,8 +2845,8 @@ WaylandCompositor {
                 id: inputPanel
                 z: 99
                 visible: active || root.keyboardClosing
-                anchors.left: parent.left
-                anchors.right: parent.right
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, 720)
                 anchors.bottom: parent.bottom
                 transform: Translate {
                     y: root.keyboardOpen ? 0 : inputPanel.height
@@ -2715,7 +2865,28 @@ WaylandCompositor {
                 }
             }
 
-            } // shellRoot
+            } // frontStage
+
+            // Full-window splash backdrop (theme background fills any side
+            // gutters when the splash stage is centred on a wide display).
+            Rectangle {
+                id: splashBackdrop
+                z: 499
+                anchors.fill: parent
+                color: root.isLight ? "#ffffff" : "#000000"
+                visible: opacity > 0.001
+                opacity: root.splashActive ? bootSplash.opacity : 0
+            }
+
+            Item {
+                id: splashStage
+                z: 500
+                x: root.contentX * root.uiScale
+                y: 0
+                width: root.contentWidth
+                height: root.logicalHeight
+                scale: root.uiScale
+                transformOrigin: Item.TopLeft
 
             // Boot splash overlay (shown unless persistent boot logs are enabled).
             // Pre-rendered per theme/accent so the early raw splash and QML
@@ -2733,9 +2904,9 @@ WaylandCompositor {
                     source: root.dataDirUrl + "/boot/splash-" +
                             (root.isLight ? "light" : "dark") + "-" +
                             root.accentName + ".png"
-                    sourceSize.width: root.width
-                    sourceSize.height: root.height
-                    fillMode: Image.Stretch
+                    sourceSize.width: root.logicalWidth
+                    sourceSize.height: root.logicalHeight
+                    fillMode: Image.PreserveAspectFit
                     asynchronous: false
                     cache: true
                 }
@@ -2743,7 +2914,7 @@ WaylandCompositor {
                 Text {
                     id: bootSplashText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: 684
+                    y: (parent.height - 1280) / 2 + 684
                     // Underlying OS brand from /etc/os-release (via VixenSystem);
                     // the shell must not override the OS name here.
                     text: "Powered by " + VixenSystem.osBrandName
@@ -2756,7 +2927,7 @@ WaylandCompositor {
                 Row {
                     id: bootLoader
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: 744
+                    y: (parent.height - 1280) / 2 + 744
                     spacing: 12
                     opacity: 0
                     property bool loaderRunning: false
@@ -2803,15 +2974,20 @@ WaylandCompositor {
                 }
             }
 
+            } // splashStage
         }
     }
 
     XdgShell {
         onToplevelCreated: (toplevel, xdgSurface) => {
             console.log("toplevel created", toplevel, xdgSurface)
+            var list = root.surfaceToplevels.slice()
+            list.push(toplevel)
+            root.surfaceToplevels = list
             shellSurfaces.append({ shellSurface: xdgSurface })
             if (root.activeApp !== "")
                 root.appHasSurface = true
+            Qt.callLater(function() { root.configureToplevel(toplevel) })
         }
     }
 

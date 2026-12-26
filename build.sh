@@ -129,7 +129,8 @@ stage_runtime() {
     rm -rf "$SHARE"
     mkdir -p "$SHARE/qml" "$SHARE/apps"
     cp -a "$ROOT/qml/shell.qml" "$SHARE/shell.qml"
-    cp -a "$ROOT/qml/VixenMotion.js" "$ROOT/qml/VixenContextTransition.qml" "$SHARE/qml/"
+    cp -a "$ROOT/qml/VixenMotion.js" "$ROOT/qml/VixenContextTransition.qml" \
+        "$ROOT/qml/VixenViewport.qml" "$SHARE/qml/"
     if [ -d "$ROOT/qml/QtQuick" ]; then
         cp -a "$ROOT/qml/QtQuick" "$SHARE/qml/"
     fi

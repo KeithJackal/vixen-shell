@@ -1731,7 +1731,18 @@ bool VixenSystem::startAppProcess(const QString &id, const QString &program, con
     for (const char *key : stripEnv)
         env.remove(QString::fromLatin1(key));
     env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
-    env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
+    // Settings > Debug: disable GPU acceleration for bundled apps using the
+    // Qt Quick software renderer (runtime marker; applies to new launches).
+    const bool disableGpu = QFile::exists(
+        QDir(debugDir()).filePath(QStringLiteral("disable-gpu-acceleration")));
+    if (disableGpu)
+        env.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
+    else
+        env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
+    if (disableGpu) {
+        env.insert(QStringLiteral("VIXEN_DISABLE_GPU"), QStringLiteral("1"));
+        env.insert(QStringLiteral("LIBGL_ALWAYS_SOFTWARE"), QStringLiteral("1"));
+    }
     env.insert(QStringLiteral("QT_WAYLAND_DISABLE_WINDOWDECORATION"), QStringLiteral("1"));
     env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-vixen"));
     // Apps live in <data-dir>/apps/; pass the resolved prefix explicitly so

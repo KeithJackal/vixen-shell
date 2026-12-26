@@ -168,6 +168,49 @@ module.
   `PPM_POLICY_SYS_BOOST` USB boost can request max frequency; on battery
   dynamic scaling runs normally.
 
+### Dynamic scaling / aspect policies
+
+All shell UI and bundled apps use `qml/VixenViewport.qml` with a 720-wide
+design space (shell base 720x1280; app viewport 720x1214 below the 66 px
+status bar). Scaling is always a single uniform factor
+`min(width/baseWidth, height/baseHeight)` — content is never stretched.
+
+- Narrow/tall displays (e.g. 9:21): width scale wins, logical height grows and
+  lists/viewports expand vertically (home spacing, Music player spacing,
+  Settings/Files/Terminal lists, etc.).
+- Wide displays (e.g. 16:9): height scale wins and the 720-wide content column
+  is anchored in the centre for the shell and block-policy apps.
+- Near-square displays (aspect ~0.75–1.35): logical width also grows; apps can
+  allow horizontal content spanning (Files grid adds columns, Terminal/Notes/
+  Browser use the extra width) or block it (Music, Settings stay as a centred
+  column). Each app exposes `vixenHorizontalSpan: "allow" | "block"`.
+- The status bar lives in a full-viewable-width layer (uniformly scaled, never
+  stretched): left/right groups anchor to the display edges and the clock stays
+  centred. Its app backdrop remains behind it.
+- The compositor sends Wayland `xdg_toplevel` configure sizes to every app on
+  surface creation and on shell window resize (`surfaceToplevels`); apps sync
+  their `VixenViewport` dimensions from the resulting window resize.
+- Browser (GTK/WebKit) mirrors the same scale/aspect/span logic in
+  `apps-src/browser/vixen-browser.py` (scaled CSS toolbar and zoom, centred
+  content column, full-window background).
+- Scaling/layout changes animate over 170 ms OutCubic (`VixenViewport`
+  Behaviors; disabled during initial bring-up); opaque full-window backdrop
+  rectangles keep shell/app backgrounds solid on desktop compositors.
+- Settings → About detects host CPU/GPU/display dynamically: CPU from
+  `/proc/cpuinfo` (`model name`/`Hardware`/`Processor`) when no device-tree
+  model exists; refresh from `QScreen::refreshRate()` with `xrandr`/`wlr-randr`
+  fallbacks (MTK vsync ioctl stays primary on target); GPU from `glxinfo -B`,
+  `lspci -nn`, then DRM sysfs + `pci.ids` when Mali `gpuinfo` is absent;
+  resolution from `QScreen` on host.
+- Settings → Debug → **Disable GPU acceleration** writes the runtime marker
+  `disable-gpu-acceleration` in the debug dir. `VixenSystem` launches new apps
+  with the Qt Quick software renderer (`QT_QUICK_BACKEND=software`), and the
+  browser wrapper disables WebKit compositing/GPU paths; the toggle also works
+  on host builds without `vixen-debugctl`.
+
+Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
+`VIXEN_WINDOW_WIDTH`, `VIXEN_WINDOW_HEIGHT` and `VIXEN_FULLSCREEN=1`.
+
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in

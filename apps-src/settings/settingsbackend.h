@@ -93,6 +93,7 @@ class SettingsBackend : public QObject
     Q_PROPERTY(bool debugUsbChargingDisabled READ debugUsbChargingDisabled NOTIFY debugChanged)
     Q_PROPERTY(bool debugBootLogs READ debugBootLogs NOTIFY debugChanged)
     Q_PROPERTY(bool debugUsbNetworkingDisabled READ debugUsbNetworkingDisabled NOTIFY debugChanged)
+    Q_PROPERTY(bool debugDisableGpuAcceleration READ debugDisableGpuAcceleration NOTIFY debugChanged)
     Q_PROPERTY(QString aboutOsName READ aboutOsName CONSTANT)
     Q_PROPERTY(QString aboutOsVersion READ aboutOsVersion CONSTANT)
     Q_PROPERTY(QString aboutShellName READ aboutShellName CONSTANT)
@@ -172,6 +173,7 @@ public:
     bool debugUsbChargingDisabled() const { return m_debugUsbChargingDisabled; }
     bool debugBootLogs() const { return m_debugBootLogs; }
     bool debugUsbNetworkingDisabled() const { return m_debugUsbNetworkingDisabled; }
+    bool debugDisableGpuAcceleration() const { return m_debugDisableGpuAcceleration; }
     QString aboutOsName() const { return m_aboutOsName; }
     QString aboutOsVersion() const { return m_aboutOsVersion; }
     QString aboutShellName() const { return m_aboutShellName; }
@@ -213,6 +215,7 @@ public:
     Q_INVOKABLE void setDebugUsbMode(const QString &mode);
     Q_INVOKABLE void setDebugBootLogs(bool enabled);
     Q_INVOKABLE void setDebugUsbNetworkingDisabled(bool disabled);
+    Q_INVOKABLE void setDebugDisableGpuAcceleration(bool enabled);
     Q_INVOKABLE void debugExitToXfce();
     Q_INVOKABLE void debugSoftReboot();
     Q_INVOKABLE void debugReboot();
@@ -337,6 +340,7 @@ private:
     bool m_debugUsbChargingDisabled = false;
     bool m_debugBootLogs = false;
     bool m_debugUsbNetworkingDisabled = false;
+    bool m_debugDisableGpuAcceleration = false;
     bool m_debugPageOpen = false;
     QDBusVirtualObject *m_appControl = nullptr;
     QString m_aboutOsName;
