@@ -11,7 +11,7 @@ project.
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.4.0** (`src/shell-identity.h`).
+Current version: **Vixen 1.4.2** (`src/shell-identity.h`).
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
 the **AArch64** target hardware. The device build uses the exact same source
@@ -85,7 +85,7 @@ Browser                    |  Notes                    |  Terminal
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.0`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.2`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenContextTransition.qml` | Shared motion contract and context-menu transition helper. |
