@@ -7,10 +7,8 @@ desktop UI, Music, Files, Settings, Terminal, Notes, Browser, themes, icons,
 wallpapers and virtual-keyboard style - as a standalone, fully open-source
 project.
 
-**HUGE DISCLAIMER**
-
+### **HUGE DISCLAIMER**
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
-
 If you are not interested in AI generated work then you are welcome to look away!
 
 Current version: **Vixen 1.4.2** (`src/shell-identity.h`).
