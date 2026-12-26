@@ -1,9 +1,9 @@
-# Vixen Shell
+# Vixen 
 
-Vixen is the mobile Qt 6 Quick / Qt Wayland Compositor shell used by Nura on
-the Meizu/YMP-A1 (MT6755, 720×1280 fbdev, Mali-T860 via libhybris). This
-repository distributes the **shell itself** — compositor host, QML desktop UI,
-themes, icons, wallpapers, virtual-keyboard style and optional app launchers —
+Vixen is a mobile Qt 6 Quick / Qt Wayland Compositor shell that was originally
+made for a Chinese android based media player (YMP-A1). This repository 
+distributes the **shell itself** - compositor host, QML desktop UI,
+themes, icons, wallpapers, virtual-keyboard style and optional app launchers -
 as a standalone, fully open-source project.
 
 Current version: **Vixen 1.4.0** (`src/shell-identity.h`).
