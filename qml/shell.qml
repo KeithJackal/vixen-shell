@@ -2744,7 +2744,9 @@ WaylandCompositor {
                     id: bootSplashText
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 684
-                    text: "Powered by Vixen"
+                    // Underlying OS brand from /etc/os-release (via VixenSystem);
+                    // the shell must not override the OS name here.
+                    text: "Powered by " + VixenSystem.osBrandName
                     color: root.isLight ? "#3c3c3c" : "#f4eaea"
                     font.pixelSize: 25
                     font.weight: Font.Light

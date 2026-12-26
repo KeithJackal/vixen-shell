@@ -47,6 +47,10 @@ class VixenSystem : public QObject
     Q_PROPERTY(int brightnessPercent READ brightnessPercent NOTIFY brightnessChanged)
     Q_PROPERTY(QString hostname READ hostname CONSTANT)
     Q_PROPERTY(QString buildVersion READ buildVersion CONSTANT)
+    // Underlying OS brand from /etc/os-release NAME (fallback PRETTY_NAME /
+    // QSysInfo); the shell displays this in "Powered by ..." and must not
+    // hardcode its own name over the OS brand.
+    Q_PROPERTY(QString osBrandName READ osBrandName CONSTANT)
     // Resolved runtime asset directory (shell.qml, icons, wallpapers, apps)
     // and its file:// URL form for QML Image sources. See vixen-paths.h.
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
@@ -94,6 +98,7 @@ public:
     int brightnessPercent() const { return m_brightnessPercent; }
     QString hostname() const { return m_hostname; }
     QString buildVersion() const { return m_buildVersion; }
+    QString osBrandName() const { return m_osBrandName; }
     QString dataDir() const { return VixenPaths::dataDir(); }
     QString dataDirUrl() const { return VixenPaths::dataDirUrl(); }
     bool appRunning() const;
@@ -236,6 +241,7 @@ private:
     int m_refreshTick = 0;
     QString m_hostname;
     QString m_buildVersion;
+    QString m_osBrandName;
     QString m_accdetPath;
     int m_accdetFd = -1;
     QProcess *m_appProcess = nullptr;

@@ -300,17 +300,27 @@ VixenSystem::VixenSystem(QObject *parent)
 {
     m_hostname = QSysInfo::machineHostName();
     {
+        // OS identity comes from the underlying system's /etc/os-release. The
+        // shell must reflect this (About screen, boot-splash "Powered by ...")
+        // rather than overriding it with the shell's own brand.
         QString pretty;
+        QString osName;
         QFile osFile(QStringLiteral("/etc/os-release"));
         if (osFile.open(QIODevice::ReadOnly)) {
             const QStringList lines = QString::fromUtf8(osFile.readAll()).split('\n');
             for (const QString &line : lines) {
-                if (line.startsWith(QStringLiteral("PRETTY_NAME="))) {
-                    pretty = line.mid(12).trimmed();
-                    if (pretty.startsWith('"') && pretty.endsWith('"') && pretty.size() > 1)
-                        pretty = pretty.mid(1, pretty.size() - 2);
-                    break;
-                }
+                const int eq = line.indexOf(QLatin1Char('='));
+                if (eq <= 0)
+                    continue;
+                const QString key = line.left(eq).trimmed();
+                QString value = line.mid(eq + 1).trimmed();
+                if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) &&
+                    value.endsWith(QLatin1Char('"')))
+                    value = value.mid(1, value.size() - 2);
+                if (key == QLatin1String("PRETTY_NAME"))
+                    pretty = value;
+                else if (key == QLatin1String("NAME"))
+                    osName = value;
             }
         }
         int buildNum = 0;
@@ -322,8 +332,15 @@ VixenSystem::VixenSystem(QObject *parent)
             if (match.hasMatch())
                 buildNum = match.captured(1).toInt();
         }
+        if (osName.isEmpty())
+            osName = pretty;
+        if (osName.isEmpty())
+            osName = QSysInfo::prettyProductName();
+        if (osName.isEmpty())
+            osName = QStringLiteral("Linux");
+        m_osBrandName = osName;
         if (pretty.isEmpty())
-            pretty = QStringLiteral("Vixen");
+            pretty = osName;
         m_buildVersion = buildNum > 0
                              ? pretty + QStringLiteral(" · Build #") + QString::number(buildNum)
                              : pretty;

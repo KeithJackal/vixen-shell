@@ -244,6 +244,9 @@ on a desktop user session: `$XDG_CONFIG_HOME/Vixen/`).
   `/opt/vixen-qt/apps/`) and use the same portable data-dir resolution for QML
   and assets. The `org.vixen.App.<id>` D-Bus/`org.vixen.Shell` contracts are
   unchanged; see `docs/APPS.md` and `apps/README.md`.
+- **OS branding:** the shell reads the underlying system's `/etc/os-release`
+  (`NAME`/`PRETTY_NAME`) for the Settings About OS line and the boot-splash
+  “Powered by …” label; it does not hardcode Vixen over the OS brand.
 
 ## Documentation and code comments
 
