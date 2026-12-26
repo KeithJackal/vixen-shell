@@ -1,9 +1,9 @@
-# Nura Qt Wayland desktop — Vixen shell developer documentation
+# Vixen Qt Wayland desktop — Vixen shell developer documentation
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
-running on the Nura/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
+running on the Vixen/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
 The custom Qt shell is **Vixen** (current version **1.4.0**, defined in
-`/opt/nura-qt/src/shell-identity.h` and bumped with each shell iteration),
+`/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
 
@@ -13,7 +13,7 @@ rendering, build environment and snapshot procedure.
   boot/session flow, display and GPU stack, compositor UI layers,
   gesture/animation state, Wayland surfaces, lock screen and power/session
   model.
-- [APPS.md](APPS.md) — app launch lifecycle, universal `org.nura.App` D-Bus
+- [APPS.md](APPS.md) — app launch lifecycle, universal `org.vixen.App` D-Bus
   control protocol, app checklist, Music/Files/Settings/Terminal backend and UI.
 - [SESSION.md](SESSION.md) — startup scripts, daemon supervisor, log handling,
   crash/backoff recovery, backlight restoration, power/idle behaviour, useful
@@ -28,39 +28,39 @@ rendering, build environment and snapshot procedure.
 
 | Path | Purpose |
 | --- | --- |
-| `/opt/nura-qt/nura-shell` | C++ Qt EGLFS/Wayland compositor host; loads `shell.qml` |
-| `/opt/nura-qt/shell.qml` | Entire shell UI/gestures/lock screen/power menu |
-| `/opt/nura-qt/apps/nura-music` | Music app binary (Qt Quick Wayland + GStreamer) |
-| `/opt/nura-qt/apps/music.qml` | Music player and library UI |
-| `/opt/nura-qt/apps/nura-files` | Files app binary (Qt Quick Wayland + C++ backend) |
-| `/opt/nura-qt/apps/files.qml` | Files browser and preview UI |
-| `/opt/nura-qt/apps/nura-settings` | Settings app binary (Qt Quick Wayland + C++ backend) |
-| `/opt/nura-qt/apps/settings.qml` | Wireless/display/battery/theme settings UI |
-| `/opt/nura-qt/apps/nura-terminal` | Terminal app binary (Qt Quick Wayland + PTY backend) |
-| `/opt/nura-qt/apps/terminal.qml` | Terminal emulator view, touch key row and scrollback UI |
-| `/opt/nura-qt/apps/nura-notes` | Notes app binary (Qt Quick Wayland + persistence/theme backend) |
-| `/opt/nura-qt/apps/notes.qml` | Single persistent note editor UI |
-| `/opt/nura-qt/apps/nura-browser` | Browser app launcher wrapper (GTK3/WebKit2GTK 4.1) |
-| `/opt/nura-qt/apps/nura-browser.py` | Browser UI, theme, URL/search, touch scroll, D-Bus control |
-| `/opt/nura-qt/src/` | Deployed C++ sources + generated moc files; `shell-identity.h` holds Vixen name/version |
-| `/opt/nura-qt/icons/` | SVG icon set (`apps/` homescreen list + accent active variants) |
-| `/opt/nura-qt/wallpapers/` | Built-in SVG wallpapers (`aurora`, `sunset`, `forest`, `ocean`, `ember`, `lavender`) |
-| `/opt/nura-qt/boot/` | Vixen boot-splash assets: per-accent/dark-light `splash-*.png`/`.raw`, `boot-splash.{png,raw}` symlinks, `update-splash-links.sh` |
-| `/opt/nura-qt/nura_media_keys.ko` | Out-of-tree media-button kernel module |
-| `/usr/local/bin/nura-mtp` | Userspace MTP responder for the Android f_mtp gadget (`/dev/mtp_usb`; external/SD media only) |
-| `/opt/nura-qt/qml/QtQuick/VirtualKeyboard/Styles/nura/` | Custom virtual keyboard style (themed live; dark icon variants in `images/`) |
+| `/opt/vixen-qt/vixen-shell` | C++ Qt EGLFS/Wayland compositor host; loads `shell.qml` |
+| `/opt/vixen-qt/shell.qml` | Entire shell UI/gestures/lock screen/power menu |
+| `/opt/vixen-qt/apps/vixen-music` | Music app binary (Qt Quick Wayland + GStreamer) |
+| `/opt/vixen-qt/apps/music.qml` | Music player and library UI |
+| `/opt/vixen-qt/apps/vixen-files` | Files app binary (Qt Quick Wayland + C++ backend) |
+| `/opt/vixen-qt/apps/files.qml` | Files browser and preview UI |
+| `/opt/vixen-qt/apps/vixen-settings` | Settings app binary (Qt Quick Wayland + C++ backend) |
+| `/opt/vixen-qt/apps/settings.qml` | Wireless/display/battery/theme settings UI |
+| `/opt/vixen-qt/apps/vixen-terminal` | Terminal app binary (Qt Quick Wayland + PTY backend) |
+| `/opt/vixen-qt/apps/terminal.qml` | Terminal emulator view, touch key row and scrollback UI |
+| `/opt/vixen-qt/apps/vixen-notes` | Notes app binary (Qt Quick Wayland + persistence/theme backend) |
+| `/opt/vixen-qt/apps/notes.qml` | Single persistent note editor UI |
+| `/opt/vixen-qt/apps/vixen-browser` | Browser app launcher wrapper (GTK3/WebKit2GTK 4.1) |
+| `/opt/vixen-qt/apps/vixen-browser.py` | Browser UI, theme, URL/search, touch scroll, D-Bus control |
+| `/opt/vixen-qt/src/` | Deployed C++ sources + generated moc files; `shell-identity.h` holds Vixen name/version |
+| `/opt/vixen-qt/icons/` | SVG icon set (`apps/` homescreen list + accent active variants) |
+| `/opt/vixen-qt/wallpapers/` | Built-in SVG wallpapers (`aurora`, `sunset`, `forest`, `ocean`, `ember`, `lavender`) |
+| `/opt/vixen-qt/boot/` | Vixen boot-splash assets: per-accent/dark-light `splash-*.png`/`.raw`, `boot-splash.{png,raw}` symlinks, `update-splash-links.sh` |
+| `/opt/vixen-qt/vixen_media_keys.ko` | Out-of-tree media-button kernel module |
+| `/usr/local/bin/vixen-mtp` | Userspace MTP responder for the Android f_mtp gadget (`/dev/mtp_usb`; external/SD media only) |
+| `/opt/vixen-qt/qml/QtQuick/VirtualKeyboard/Styles/vixen/` | Custom virtual keyboard style (themed live; dark icon variants in `images/`) |
 | `/opt/mali/` | libhybris/Mali runtime, tests and backup libs (`wl-backup/`) |
-| `/usr/local/sbin/start-nura-qt` | tty1 entry point; rotates logs, starts session |
-| `/usr/local/sbin/start-nura-qt-session` | Daemon/shell session manager |
-| `/usr/local/sbin/nura-session-supervisor` | Python daemon supervisor |
-| `/usr/local/sbin/nura-debugctl` | Runtime debug controls (small cores, max clock/brightness, USB data/charging, XFCE exit, reboot) |
+| `/usr/local/sbin/start-vixen-qt` | tty1 entry point; rotates logs, starts session |
+| `/usr/local/sbin/start-vixen-qt-session` | Daemon/shell session manager |
+| `/usr/local/sbin/vixen-session-supervisor` | Python daemon supervisor |
+| `/usr/local/sbin/vixen-debugctl` | Runtime debug controls (small cores, max clock/brightness, USB data/charging, XFCE exit, reboot) |
 | `/usr/local/bin/headphone-daemon` | ACCDET jack → ALSA routing daemon |
-| `/usr/local/bin/nura-wmt-daemon` | MT6755 CONNSYS/WMT init, ROM patch loader, WiFi power |
-| `/usr/local/bin/nura-bt-daemon` | `/dev/vhci` ↔ `/dev/stpbt` HCI bridge + `hci0` rfkill power follower |
+| `/usr/local/bin/vixen-wmt-daemon` | MT6755 CONNSYS/WMT init, ROM patch loader, WiFi power |
+| `/usr/local/bin/vixen-bt-daemon` | `/dev/vhci` ↔ `/dev/stpbt` HCI bridge + `hci0` rfkill power follower |
 | `/etc/local.d/80-connectivity.start` | Starts WMT connectivity daemon at boot (after `/vendor` mount) |
-| `/etc/local.d/81-nura-bt.start` | Starts Bluetooth HCI bridge daemon at boot |
+| `/etc/local.d/81-vixen-bt.start` | Starts Bluetooth HCI bridge daemon at boot |
 | `/etc/local.d/82-bluez.start` | Starts BlueZ `bluetoothd` (device pairing/connections) at boot |
-| `/etc/profile.d/99-nura-qt-tty1.sh` | Starts `start-nura-qt` on tty1 login |
+| `/etc/profile.d/99-vixen-qt-tty1.sh` | Starts `start-vixen-qt` on tty1 login |
 
 ## Boot chain, partitions and flashing
 
@@ -70,11 +70,11 @@ rendering, build environment and snapshot procedure.
 - **Normal boot:** `para` (`/dev/mmcblk0p2`, 512 KiB) contains
   `boot-recovery`, so LK loads the OS boot image from `recovery`
   (`/dev/mmcblk0p1`, 16 MiB): kernel #22 + tailored initramfs
-  (`nura-recovery-vixen-splash.img`). `recovery` is therefore Vixen's boot
+  (`vixen-recovery-vixen-splash.img`). `recovery` is therefore Vixen's boot
   partition, not the bootloader; it is also the slot TWRP would occupy, which
   is why TWRP is not used.
 - **Stock partitions:** `boot` (`/dev/mmcblk0p20`, 16 MiB) remains the stock
-  Android boot image and is unused by Nura. `vendor` (`p27`) and `system`
+  Android boot image and is unused by Vixen. `vendor` (`p27`) and `system`
   (`p28`) are mounted read-only for firmware/Mali; `cache` (`p29`) is unused.
 - **Root filesystem:** `userdata` (`/dev/mmcblk0p30`, ~10.6 GiB) contains a
   nested GPT: `pmOS_boot` (487 MiB ext2, mounted `/boot`) and `pmOS_root`
@@ -89,8 +89,8 @@ rendering, build environment and snapshot procedure.
 
 ## Current status at a glance
 
-- Qt 6.12.1 Quick + Qt Wayland Compositor + Qt Virtual Keyboard (`nura` style,
-  themed live from the Nura palette/accent, including light-mode dark icons).
+- Qt 6.12.1 Quick + Qt Wayland Compositor + Qt Virtual Keyboard (`vixen` style,
+  themed live from the Vixen palette/accent, including light-mode dark icons).
 - Compositor renders through Mali-T860 EGL/GLES via libhybris fbdev with
   double-buffered `FBIOPAN_DISPLAY`; Wayland clients also render via Mali GPU
   (libhybris Wayland EGL + `android_wlegl` gralloc buffer sharing).
@@ -98,7 +98,7 @@ rendering, build environment and snapshot procedure.
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
   `Version 1.4.0` line right-aligned below it) to both framebuffer pages; the
-  shell keeps that splash painted while QML loads, fades in "Powered by Nura"
+  shell keeps that splash painted while QML loads, fades in "Powered by Vixen"
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
   background, white logo/version) and light (pure white background, black
@@ -114,7 +114,7 @@ rendering, build environment and snapshot procedure.
   default runlevel so its stale saved `0` cannot extinguish the panel PWM after
   the splash; cold boots stay visibly lit from the logo through Home until the
   configured timeout. The Settings brightness level persists in
-  `Nura/nura-shell.conf` (`brightnessPercent`) and is applied once the shell
+  `Vixen/vixen-shell.conf` (`brightnessPercent`) and is applied once the shell
   boots; with an idle timeout above 10 s the screen dims to 25% for the final
   10 seconds and restores immediately on input/wake.
   fbcon stays unbound while the shell runs, so hardware volume/media keys no
@@ -128,7 +128,7 @@ rendering, build environment and snapshot procedure.
   navigation follows global motion rules: tapping into a submenu cards the new
   page in from the right while fading out the previous page, and back gestures
   inside context menus (not main app menus) add a slight fade-out (shared
-  `NuraMotion.js` + `NuraContextTransition.qml` across Settings/Files/Music and
+  `VixenMotion.js` + `VixenContextTransition.qml` across Settings/Files/Music and
   compositor-wide for BackMode 1); the lock screen mirrors the Home
   clock/greeting/date anchoring and shows the same now-playing ticker below the
   date. The lock-screen bottom slot starts with "Swipe up to unlock", which
@@ -169,14 +169,14 @@ rendering, build environment and snapshot procedure.
   screen) has a live preview, built-in gallery (None/Aurora/Sunset/Forest/
   Ocean/Ember/Lavender) and Images folder picker for custom PNG/JPG/WebP/BMP/
   GIF/SVG files with a touch crop screen (9:16 frame, drag-to-position, 1–4×
-  zoom slider, saves a 720x1280 PNG under `/root/.config/Nura/wallpapers/`) for
+  zoom slider, saves a 720x1280 PNG under `/root/.config/Vixen/wallpapers/`) for
   wide/tall images; 9:16 images apply directly. Theme and Wallpaper selections
   are staged until their **Apply** buttons are tapped. Gallery thumbnails are
   enlarged (176×238) and the last two custom picks are saved as 720×1280 PNGs
-  in `/root/.config/Nura/wallpapers/` and shown as Recent tiles, remaining
+  in `/root/.config/Vixen/wallpapers/` and shown as Recent tiles, remaining
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
-  lists OS name/version (`Nura edge · 3.18.119+ #22`), custom shell (`Vixen
+  lists OS name/version (`Vixen edge · 3.18.119+ #22`), custom shell (`Vixen
   1.4.0`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu
@@ -184,19 +184,19 @@ rendering, build environment and snapshot procedure.
   small cores (CPUs 0–3), force max brightness (shell-held override with saved
   brightness restore), force max clockspeed (pin online cores to max),
   disable USB data (RNDIS gadget off, charging kept), disable USB data and
-  charging, **Show boot/kernel logs** (persistent in `Nura/nura-shell.conf`,
+  charging, **Show boot/kernel logs** (persistent in `Vixen/vixen-shell.conf`,
   disables boot splash), **Disable USB networking** (switches the Android
-  gadget to MTP-only and runs `/usr/local/bin/nura-mtp`, retaining host MTP
+  gadget to MTP-only and runs `/usr/local/bin/vixen-mtp`, retaining host MTP
   access), plus confirmed actions for **Soft reboot shell** (restart shell and
   replay splash without an OS reboot), exit the custom shell into the XFCE
-  desktop (reboot returns to Nura) and reboot the device. Non-persistent
-  markers live in `/run/nura-debug` and reset on reboot; hardware Back closes
+  desktop (reboot returns to Vixen) and reboot the device. Non-persistent
+  markers live in `/run/vixen-debug` and reset on reboot; hardware Back closes
   the submenu before leaving Settings. The shared palette is the mandatory baseline
   for all shell panels, app cards/rows, buttons, toggles and sliders.
-- Wireless: integrated MT6755 CONNSYS over BTIF driven by `nura-wmt-daemon`
+- Wireless: integrated MT6755 CONNSYS over BTIF driven by `vixen-wmt-daemon`
   (module init, `srh_patch` ROMv2_lm patch download, `/dev/wmtWifi` station
   power -> `wlan0`/`p2p0`, NetworkManager managed); Bluetooth uses
-  `nura-bt-daemon` (kernel `vhci` BR/EDR controller bridged to `/dev/stpbt`,
+  `vixen-bt-daemon` (kernel `vhci` BR/EDR controller bridged to `/dev/stpbt`,
   HCI setup completes as `MTK MT0326 #1`; BlueZ 5.88 `bluetoothd` runs from
   `/etc/local.d/82-bluez.start` and manages pairing/connections over system
   D-Bus; `bluetoothctl power on|off` powers the adapter (rfkill fallback)).
@@ -205,28 +205,28 @@ rendering, build environment and snapshot procedure.
   `/etc/local.d/82-bluez.start` so BlueZ registers HFP/HSP headset
   microphone profiles in addition to A2DP;
   WiFi and Bluetooth toggles persist their last state (`wifiEnabled`,
-  `bluetoothEnabled` in `/root/.config/Nura/nura-shell.conf`): the shell applies
-  the saved states on boot and `nura-wmt-daemon` respects an explicitly saved
+  `bluetoothEnabled` in `/root/.config/Vixen/vixen-shell.conf`): the shell applies
+  the saved states on boot and `vixen-wmt-daemon` respects an explicitly saved
   Wi-Fi off instead of forcing `nmcli radio wifi on`.
   WiFi scans work alongside active BT. Bluetooth A2DP audio routing works via
   WirePlumber/BlueZ: MTK ALSA sink priority is 900 so Bluetooth sinks (1010)
   become the default sink automatically when connected (verified with AirPods
   Pro / AAC, including reconnect, plus HFP/HSP voice profiles via RFCOMM).
 - Notes app: single persistent note editor, follows theme/accent live, saves
-  every edit immediately to `/root/.config/Nura/notes.txt` (atomic write),
+  every edit immediately to `/root/.config/Vixen/notes.txt` (atomic write),
   reloads on launch/reboot.
-- Browser app: GTK3 + WebKit2GTK 4.1 Wayland browser (`nura-browser`) with
+- Browser app: GTK3 + WebKit2GTK 4.1 Wayland browser (`vixen-browser`) with
   GPU-accelerated WebKit rendering (Mali via libhybris EGL/Wayland; see
-  BUILD/APPS), themed live from the Nura palette, URL/search entry with
+  BUILD/APPS), themed live from the Vixen palette, URL/search entry with
   Virtual Keyboard, Go/Back/Forward/Reload/Home toolbar, touch link tapping
   and swipe scrolling, mobile user agent + 1.6 page zoom
   (≈450 CSS px phone layout), two-row toolbar with full-width 28 px URL bar,
   92 px Go button and large 30 px Back/Forward/Reload/Home row, themed start
-  page, `org.nura.App.browser` BackMode/GoBack history integration.
+  page, `org.vixen.App.browser` BackMode/GoBack history integration.
 - Terminal app: interactive bash PTY session with persistent Virtual Keyboard,
   terminal view padded above the keyboard, live raw character/backspace/Enter
   input captured via a hidden key sink (tap terminal to focus), full VT100/
-  xterm-256color cell-grid emulator (`nura-terminal` backend + painted
+  xterm-256color cell-grid emulator (`vixen-terminal` backend + painted
   `TerminalView`): primary/alternate screen, ANSI/256/truecolor + attributes,
   cursor addressing, scroll regions, 1000-line scrollback with touch/wheel
   drag, `TERM=xterm-256color`, Esc/arrows/Tab/Ctrl+C/Clear touch keys, and
@@ -265,22 +265,22 @@ rendering, build environment and snapshot procedure.
 
 ```sh
 # live session process tree
-ps -eo pid,ppid,comm,args | grep -E 'nura|pipewire|wireplumber|headphone'
+ps -eo pid,ppid,comm,args | grep -E 'vixen|pipewire|wireplumber|headphone'
 
 # logs
-tail -f /var/log/nura-qt-session.log
-tail -f /var/log/nura-app-<id>.log
-tail -f /var/log/nura-wmt.log /var/log/nura-bt.log /var/log/bluetoothd.log
+tail -f /var/log/vixen-qt-session.log
+tail -f /var/log/vixen-app-<id>.log
+tail -f /var/log/vixen-wmt.log /var/log/vixen-bt.log /var/log/bluetoothd.log
 
 # cleanly restart the whole tty session (getty respawns it)
-pid=$(ps -eo pid,args | awk '$2=="/bin/sh" && $3=="/usr/local/sbin/start-nura-qt-session" {print $1; exit}')
+pid=$(ps -eo pid,args | awk '$2=="/bin/sh" && $3=="/usr/local/sbin/start-vixen-qt-session" {print $1; exit}')
 kill -TERM "$pid"
 ```
 
 ## Documentation source / GitHub
 
 The documentation set is maintained as a small standalone repository at
-`/home/keith/nura-vixen-docs` (root landing page plus `docs/` copied from this
+`/home/keith/vixen-docs` (root landing page plus `docs/` copied from this
 directory, ready for GitHub Pages with source `main` / `/docs`). Publishing to
 GitHub still needs the remote repository/Pages setup; the snapshot docs remain
 the canonical device copy.

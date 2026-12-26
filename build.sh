@@ -11,13 +11,13 @@
 #            packages (pkg-config), host g++ and GStreamer/TagLib for Music.
 #            Hardware polling falls back gracefully when YMP-A1 sysfs/tools are
 #            absent; assets resolve relative to the staged prefix
-#            (dist/x86_64/bin/nura-shell -> ../share/nura-vixen).
+#            (dist/x86_64/bin/vixen-shell -> ../share/vixen).
 #
 #   aarch64  Meizu/YMP-A1 target build (AArch64). Uses the project's
 #            `mali-build` Docker container when present (aarch64-alpine musl
 #            cross compiler + Qt 6.12.1/GStreamer/TagLib sysroot under /build),
 #            or an explicit cross toolchain/sysroot via AARCH64_* variables.
-#            Runtime automatically uses the target's /opt/nura-qt layout, MTK
+#            Runtime automatically uses the target's /opt/vixen-qt layout, MTK
 #            dual backlight nodes, ACCDET input, BlueZ/NetworkManager/
 #            WirePlumber and libhybris/Mali client env when present.
 #
@@ -29,14 +29,14 @@
 #
 # Output:
 #   build/<arch>/...                         intermediate moc files
-#   dist/<arch>/bin/nura-shell               compositor shell executable
-#   dist/<arch>/share/nura-vixen/apps/       nura-music, nura-files, nura-settings,
-#                                            nura-terminal, nura-notes, QML, browser
-#   dist/<arch>/share/nura-vixen/            runtime QML/icons/wallpapers/boot
+#   dist/<arch>/bin/vixen-shell               compositor shell executable
+#   dist/<arch>/share/vixen/apps/       vixen-music, vixen-files, vixen-settings,
+#                                            vixen-terminal, vixen-notes, QML, browser
+#   dist/<arch>/share/vixen/            runtime QML/icons/wallpapers/boot
 #
 # Run the staged build with:
-#   dist/<arch>/bin/nura-shell
-# (main.cpp resolves ../share/nura-vixen automatically; NURA_DATA_DIR can
+#   dist/<arch>/bin/vixen-shell
+# (main.cpp resolves ../share/vixen automatically; VIXEN_DATA_DIR can
 # override the asset directory.)
 
 set -euo pipefail
@@ -44,7 +44,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 ARCH=""
 CLEAN=0
-CONTAINER="${NURA_BUILD_CONTAINER:-mali-build}"
+CONTAINER="${VIXEN_BUILD_CONTAINER:-mali-build}"
 
 usage() {
     cat <<'USAGE'
@@ -57,7 +57,7 @@ Usage: ./build.sh [--arch x86_64|aarch64|host] [--clean]
 Environment overrides:
   MOC=x86_64-moc             Qt 6 moc (default: auto-detected Qt 6 moc)
   CXX=g++                     x86_64 C++ compiler
-  NURA_BUILD_CONTAINER=name   Docker container for aarch64 build (default: mali-build;
+  VIXEN_BUILD_CONTAINER=name   Docker container for aarch64 build (default: mali-build;
                               set to a non-existent name to force host cross toolchain)
   AARCH64_CXX=...             aarch64 cross compiler
   AARCH64_QT_INCLUDE=...      aarch64 Qt 6 headers root
@@ -96,7 +96,7 @@ esac
 
 BUILD="$ROOT/build/$ARCH"
 DIST="$ROOT/dist/$ARCH"
-SHARE="$DIST/share/nura-vixen"
+SHARE="$DIST/share/vixen"
 APPS_DIR="$SHARE/apps"
 if [ "$CLEAN" -eq 1 ]; then
     rm -rf "$BUILD" "$DIST"
@@ -129,14 +129,14 @@ stage_runtime() {
     rm -rf "$SHARE"
     mkdir -p "$SHARE/qml" "$SHARE/apps"
     cp -a "$ROOT/qml/shell.qml" "$SHARE/shell.qml"
-    cp -a "$ROOT/qml/NuraMotion.js" "$ROOT/qml/NuraContextTransition.qml" "$SHARE/qml/"
+    cp -a "$ROOT/qml/VixenMotion.js" "$ROOT/qml/VixenContextTransition.qml" "$SHARE/qml/"
     if [ -d "$ROOT/qml/QtQuick" ]; then
         cp -a "$ROOT/qml/QtQuick" "$SHARE/qml/"
     fi
     cp -a "$ROOT/qml/apps"/*.qml "$SHARE/apps/"
-    cp -a "$ROOT/apps-src/browser/nura-browser" "$SHARE/apps/nura-browser"
-    cp -a "$ROOT/apps-src/browser/nura-browser.py" "$SHARE/apps/nura-browser.py"
-    chmod 755 "$SHARE/apps/nura-browser" "$SHARE/apps/nura-browser.py"
+    cp -a "$ROOT/apps-src/browser/vixen-browser" "$SHARE/apps/vixen-browser"
+    cp -a "$ROOT/apps-src/browser/vixen-browser.py" "$SHARE/apps/vixen-browser.py"
+    chmod 755 "$SHARE/apps/vixen-browser" "$SHARE/apps/vixen-browser.py"
     cp -a "$ROOT/assets/icons" "$SHARE/icons"
     cp -a "$ROOT/assets/wallpapers" "$SHARE/wallpapers"
     cp -a "$ROOT/assets/boot" "$SHARE/boot"
@@ -151,9 +151,9 @@ gen_app_moc() {
 }
 
 MOC_BIN="$(find_moc)" || { echo "Qt6 moc not found (set MOC=/path/to/moc)" >&2; exit 1; }
-# Force #include "nurasystem.h" in generated output so the moc file is portable
-# across standalone builds and the device /opt/nura-qt/src layout.
-( cd "$ROOT/src" && "$MOC_BIN" -I. -f nurasystem.h nurasystem.h -o "$BUILD/moc_nurasystem.cpp" )
+# Force #include "vixensystem.h" in generated output so the moc file is portable
+# across standalone builds and the device /opt/vixen-qt/src layout.
+( cd "$ROOT/src" && "$MOC_BIN" -I. -f vixensystem.h vixensystem.h -o "$BUILD/moc_vixensystem.cpp" )
 gen_app_moc music musicbackend.h
 gen_app_moc files filesbackend.h
 gen_app_moc settings settingsbackend.h
@@ -175,35 +175,35 @@ build_x86_64() {
     local cflags libs
     cflags="$(pkg-config --cflags Qt6Quick Qt6Qml Qt6Gui Qt6DBus Qt6Core)"
     libs="$(pkg-config --libs Qt6Quick Qt6Qml Qt6Gui Qt6DBus Qt6Core)"
-    echo "== building x86_64 nura-shell with $cxx =="
+    echo "== building x86_64 vixen-shell with $cxx =="
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" $cflags \
-        "$ROOT/src/main.cpp" "$ROOT/src/nurasystem.cpp" "$BUILD/moc_nurasystem.cpp" \
-        $libs -o "$DIST/bin/nura-shell"
+        "$ROOT/src/main.cpp" "$ROOT/src/vixensystem.cpp" "$BUILD/moc_vixensystem.cpp" \
+        $libs -o "$DIST/bin/vixen-shell"
 
     echo "== building x86_64 Vixen apps =="
     # Files
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/files" $cflags \
         "$ROOT/apps-src/files/main.cpp" "$ROOT/apps-src/files/filesbackend.cpp" \
-        "$BUILD/files/moc_filesbackend.cpp" $libs -o "$APPS_DIR/nura-files"
+        "$BUILD/files/moc_filesbackend.cpp" $libs -o "$APPS_DIR/vixen-files"
     # Settings
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/settings" $cflags \
         "$ROOT/apps-src/settings/main.cpp" "$ROOT/apps-src/settings/settingsbackend.cpp" \
-        "$BUILD/settings/moc_settingsbackend.cpp" $libs -o "$APPS_DIR/nura-settings"
+        "$BUILD/settings/moc_settingsbackend.cpp" $libs -o "$APPS_DIR/vixen-settings"
     # Terminal
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/terminal" $cflags \
         "$ROOT/apps-src/terminal/main.cpp" "$ROOT/apps-src/terminal/terminalbackend.cpp" \
         "$ROOT/apps-src/terminal/terminalview.cpp" \
         "$BUILD/terminal/moc_terminalbackend.cpp" "$BUILD/terminal/moc_terminalview.cpp" \
-        $libs -o "$APPS_DIR/nura-terminal"
+        $libs -o "$APPS_DIR/vixen-terminal"
     # Notes
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/notes" $cflags \
         "$ROOT/apps-src/notes/main.cpp" "$ROOT/apps-src/notes/notesbackend.cpp" \
-        "$BUILD/notes/moc_notesbackend.cpp" $libs -o "$APPS_DIR/nura-notes"
+        "$BUILD/notes/moc_notesbackend.cpp" $libs -o "$APPS_DIR/vixen-notes"
     # Music (GStreamer + TagLib)
     if ! pkg-config --exists gstreamer-1.0 gobject-2.0 glib-2.0 taglib; then
         echo "Music build needs GStreamer and TagLib development packages (pkg-config: gstreamer-1.0 gobject-2.0 glib-2.0 taglib)." >&2
@@ -215,7 +215,7 @@ build_x86_64() {
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/music" $cflags $gst_cflags \
         "$ROOT/apps-src/music/main.cpp" "$ROOT/apps-src/music/musicbackend.cpp" \
-        "$BUILD/music/moc_musicbackend.cpp" $libs $gst_libs -o "$APPS_DIR/nura-music"
+        "$BUILD/music/moc_musicbackend.cpp" $libs $gst_libs -o "$APPS_DIR/vixen-music"
 }
 
 build_aarch64() {
@@ -232,7 +232,7 @@ build_aarch64() {
              test -d /build/gstroot/usr/include/gstreamer-1.0 && test -d /build/tagroot/usr/include && \
              command -v aarch64-alpine-linux-musl-g++ >/dev/null" ; then
             echo "Container '$CONTAINER' does not provide the expected aarch64 Qt/GStreamer/TagLib sysroot." >&2
-            echo "Set AARCH64_* overrides and NURA_BUILD_CONTAINER=none to use another toolchain." >&2
+            echo "Set AARCH64_* overrides and VIXEN_BUILD_CONTAINER=none to use another toolchain." >&2
             exit 1
         fi
         local qinc=/build/qtinclude/qt6
@@ -246,12 +246,12 @@ build_aarch64() {
              CXX=aarch64-alpine-linux-musl-g++
              QI=\"-I$ROOT/src -I$qinc -I$qinc/QtCore -I$qinc/QtGui -I$qinc/QtQml -I$qinc/QtQuick -I$qinc/QtDBus\"
              QL=\"-L$qlib -Wl,-rpath-link,$qlib -Wl,--allow-shlib-undefined -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core\"
-             \$CXX -std=c++17 -O2 -fPIC \$QI src/main.cpp src/nurasystem.cpp '$BUILD/moc_nurasystem.cpp' \$QL -o '$DIST/bin/nura-shell'
-             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/files' apps-src/files/main.cpp apps-src/files/filesbackend.cpp '$BUILD/files/moc_filesbackend.cpp' \$QL -o '$APPS_DIR/nura-files'
-             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/settings' apps-src/settings/main.cpp apps-src/settings/settingsbackend.cpp '$BUILD/settings/moc_settingsbackend.cpp' \$QL -o '$APPS_DIR/nura-settings'
-             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/terminal' apps-src/terminal/main.cpp apps-src/terminal/terminalbackend.cpp apps-src/terminal/terminalview.cpp '$BUILD/terminal/moc_terminalbackend.cpp' '$BUILD/terminal/moc_terminalview.cpp' \$QL -o '$APPS_DIR/nura-terminal'
-             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/notes' apps-src/notes/main.cpp apps-src/notes/notesbackend.cpp '$BUILD/notes/moc_notesbackend.cpp' \$QL -o '$APPS_DIR/nura-notes'
-             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/music' -I$ginc/gstreamer-1.0 -I$ginc/glib-2.0 -I$glibinc -I$tinc -I$tinc/taglib apps-src/music/main.cpp apps-src/music/musicbackend.cpp '$BUILD/music/moc_musicbackend.cpp' \$QL -L$glib -Wl,-rpath-link,$qlib:$glib -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -ltag -lz -o '$APPS_DIR/nura-music'"
+             \$CXX -std=c++17 -O2 -fPIC \$QI src/main.cpp src/vixensystem.cpp '$BUILD/moc_vixensystem.cpp' \$QL -o '$DIST/bin/vixen-shell'
+             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/files' apps-src/files/main.cpp apps-src/files/filesbackend.cpp '$BUILD/files/moc_filesbackend.cpp' \$QL -o '$APPS_DIR/vixen-files'
+             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/settings' apps-src/settings/main.cpp apps-src/settings/settingsbackend.cpp '$BUILD/settings/moc_settingsbackend.cpp' \$QL -o '$APPS_DIR/vixen-settings'
+             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/terminal' apps-src/terminal/main.cpp apps-src/terminal/terminalbackend.cpp apps-src/terminal/terminalview.cpp '$BUILD/terminal/moc_terminalbackend.cpp' '$BUILD/terminal/moc_terminalview.cpp' \$QL -o '$APPS_DIR/vixen-terminal'
+             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/notes' apps-src/notes/main.cpp apps-src/notes/notesbackend.cpp '$BUILD/notes/moc_notesbackend.cpp' \$QL -o '$APPS_DIR/vixen-notes'
+             \$CXX -std=c++17 -O2 -fPIC \$QI -I'$ROOT/apps-src/music' -I$ginc/gstreamer-1.0 -I$ginc/glib-2.0 -I$glibinc -I$tinc -I$tinc/taglib apps-src/music/main.cpp apps-src/music/musicbackend.cpp '$BUILD/music/moc_musicbackend.cpp' \$QL -L$glib -Wl,-rpath-link,$qlib:$glib -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -ltag -lz -o '$APPS_DIR/vixen-music'"
     else
         local cxx="${AARCH64_CXX:-aarch64-linux-gnu-g++}"
         local qinc="${AARCH64_QT_INCLUDE:-}"
@@ -274,32 +274,32 @@ build_aarch64() {
             echo "Set AARCH64_GST_INCLUDE/AARCH64_GLIB_INCLUDE/AARCH64_TAGLIB_INCLUDE/AARCH64_GST_LIBDIR for Music cross-builds." >&2
             exit 1
         fi
-        echo "== building aarch64 nura-shell + Vixen apps with $cxx =="
+        echo "== building aarch64 vixen-shell + Vixen apps with $cxx =="
         local qidx=(-I"$ROOT/src" -I"$qinc" -I"$qinc/QtCore" -I"$qinc/QtGui" -I"$qinc/QtQml" -I"$qinc/QtQuick" -I"$qinc/QtDBus")
         local qlink=(-L"$qlib" -Wl,-rpath-link,"$qlib" -Wl,--allow-shlib-undefined -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core)
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" \
-            "$ROOT/src/main.cpp" "$ROOT/src/nurasystem.cpp" "$BUILD/moc_nurasystem.cpp" \
-            "${qlink[@]}" -o "$DIST/bin/nura-shell"
+            "$ROOT/src/main.cpp" "$ROOT/src/vixensystem.cpp" "$BUILD/moc_vixensystem.cpp" \
+            "${qlink[@]}" -o "$DIST/bin/vixen-shell"
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" -I"$ROOT/apps-src/files" \
             "$ROOT/apps-src/files/main.cpp" "$ROOT/apps-src/files/filesbackend.cpp" \
-            "$BUILD/files/moc_filesbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/nura-files"
+            "$BUILD/files/moc_filesbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/vixen-files"
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" -I"$ROOT/apps-src/settings" \
             "$ROOT/apps-src/settings/main.cpp" "$ROOT/apps-src/settings/settingsbackend.cpp" \
-            "$BUILD/settings/moc_settingsbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/nura-settings"
+            "$BUILD/settings/moc_settingsbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/vixen-settings"
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" -I"$ROOT/apps-src/terminal" \
             "$ROOT/apps-src/terminal/main.cpp" "$ROOT/apps-src/terminal/terminalbackend.cpp" \
             "$ROOT/apps-src/terminal/terminalview.cpp" \
             "$BUILD/terminal/moc_terminalbackend.cpp" "$BUILD/terminal/moc_terminalview.cpp" \
-            "${qlink[@]}" -o "$APPS_DIR/nura-terminal"
+            "${qlink[@]}" -o "$APPS_DIR/vixen-terminal"
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" -I"$ROOT/apps-src/notes" \
             "$ROOT/apps-src/notes/main.cpp" "$ROOT/apps-src/notes/notesbackend.cpp" \
-            "$BUILD/notes/moc_notesbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/nura-notes"
+            "$BUILD/notes/moc_notesbackend.cpp" "${qlink[@]}" -o "$APPS_DIR/vixen-notes"
         "$cxx" -std=c++17 -O2 -fPIC "${qidx[@]}" -I"$ROOT/apps-src/music" \
             -I"$ginc/gstreamer-1.0" -I"$ginc/glib-2.0" -I"$glibinc" -I"$tinc" -I"$tinc/taglib" \
             "$ROOT/apps-src/music/main.cpp" "$ROOT/apps-src/music/musicbackend.cpp" \
             "$BUILD/music/moc_musicbackend.cpp" "${qlink[@]}" \
             -L"$glib" -Wl,-rpath-link,"$qlib:$glib" -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -ltag -lz \
-            -o "$APPS_DIR/nura-music"
+            -o "$APPS_DIR/vixen-music"
     fi
 }
 
@@ -309,9 +309,9 @@ case "$ARCH" in
 esac
 
 if command -v file >/dev/null 2>&1; then
-    file "$DIST/bin/nura-shell" "$APPS_DIR"/nura-{music,files,settings,terminal,notes}
+    file "$DIST/bin/vixen-shell" "$APPS_DIR"/vixen-{music,files,settings,terminal,notes}
 fi
-echo "== build OK: $DIST/bin/nura-shell + apps =="
+echo "== build OK: $DIST/bin/vixen-shell + apps =="
 echo "   runtime assets: $SHARE"
 echo "   apps: $APPS_DIR"
-echo "   run: $DIST/bin/nura-shell"
+echo "   run: $DIST/bin/vixen-shell"

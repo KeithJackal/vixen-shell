@@ -6,12 +6,12 @@
 
 | Partition | Node | Size | Contents / role |
 |---|---|---|---|
-| `recovery` | `/dev/mmcblk0p1` | 16 MiB | **Vixen OS boot image**: kernel #22 + initramfs (`nura-recovery-vixen-splash.img`, 14,958,592 bytes, sha256 `311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`). This is the slot flashed for normal boot and the same slot TWRP would occupy. |
+| `recovery` | `/dev/mmcblk0p1` | 16 MiB | **Vixen OS boot image**: kernel #22 + initramfs (`vixen-recovery-vixen-splash.img`, 14,958,592 bytes, sha256 `311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`). This is the slot flashed for normal boot and the same slot TWRP would occupy. |
 | `para` | `/dev/mmcblk0p2` | 512 KiB | Contains `boot-recovery`; directs LK to boot `p1`. Never wiped by the flash kits. |
 | `lk` / `lk2` | `/dev/mmcblk0p18` / `p19` | 1 MiB each | Little Kernel bootloader, identical copies. **Never flash.** |
-| `boot` | `/dev/mmcblk0p20` | 16 MiB | Stock Android boot image; unused by Nura. **Never flash.** |
+| `boot` | `/dev/mmcblk0p20` | 16 MiB | Stock Android boot image; unused by Vixen. **Never flash.** |
 | `vendor` / `system` | `/dev/mmcblk0p27` / `p28` | ~1.5 GiB / ~1.8 GiB | Stock read-only firmware/Mali partitions mounted by `70-mali.start`. |
-| `cache` | `/dev/mmcblk0p29` | 432 MiB | Unused by Nura. |
+| `cache` | `/dev/mmcblk0p29` | 432 MiB | Unused by Vixen. |
 | `userdata` | `/dev/mmcblk0p30` | ~10.6 GiB | Nested GPT: `pmOS_boot` (487 MiB ext2, `/boot`) + `pmOS_root` (~10.2 GiB ext4, `/`, auto-grown by initramfs to fill `userdata`). |
 
 Normal boot: **LK (`p18`/`p19`)** → reads `para` (`boot-recovery`) → loads
@@ -30,21 +30,21 @@ paints the active theme/accent Vixen splash (`boot-splash.raw` symlink) to
 both fb pages after mounting root, hiding kernel/console output. With
 persistent `bootLogs=true` it skips the splash, leaves fbcon bound, raises
 printk and dumps early dmesg, showing OpenRC/session console logs.
-- `start-nura-qt-session` unbinds fbcon before running shells (preventing
+- `start-vixen-qt-session` unbinds fbcon before running shells (preventing
   hardware volume/media key console echo over the compositor) and paints the
   raw splash before each shell start/restart unless boot logs are enabled.
-  `nura-shell` `main.cpp` keeps repainting the raw logo until QML's first
-  `frameSwapped` calls `NuraSystem::notifyFirstFrame`; the QML `bootSplash`
-  overlay shows logo, fades in "Powered by Nura", runs a three-dot loader and
+  `vixen-shell` `main.cpp` keeps repainting the raw logo until QML's first
+  `frameSwapped` calls `VixenSystem::notifyFirstFrame`; the QML `bootSplash`
+  overlay shows logo, fades in "Powered by Vixen", runs a three-dot loader and
   simultaneously crossfades to Home/shell over 450 ms. Soft reboot restarts
   shell/session loop and replays this animation. The MTK LED driver exposes
   two backlight sysfs nodes with separate caches (`/sys/class/leds/lcd-backlight`
-  and `/sys/class/backlight/lcd-backlight`); `NuraSystem::writeBacklightRaw()`
+  and `/sys/class/backlight/lcd-backlight`); `VixenSystem::writeBacklightRaw()`
   and the session/local scripts write both, and the OpenRC `backlight` service
   is disabled (removed from `default` runlevel and cache) because its stale
   saved `0` turned the panel PWM off after initramfs set the splash. The idle
   screen timer is not
-  armed during boot: QML calls `NuraSystem::notifyBootComplete()` when
+  armed during boot: QML calls `VixenSystem::notifyBootComplete()` when
   `bootRevealAnim` finishes (or on the first swapped frame when `bootLogs=true`
   skips the splash), and only then does `restartIdleTimer()` start the timeout,
   so the display cannot sleep mid-boot and the timeout begins at Home.
@@ -54,13 +54,13 @@ A clean install writes only `recovery` (`p1`) and `userdata` (`p30`). LK
 fastboot is exposed with `unlocked: yes`, `secure: no`, `slot-count: 0` and
 `max-download-size: 0x8000000` (128 MiB). The primary ROM package is
 `fastboot/` inside each snapshot: the 15 MiB recovery image flashes directly;
-the ~3.5 GiB raw GPT root image is compressed as `nura-vixen-root.img.zst` and
+the ~3.5 GiB raw GPT root image is compressed as `vixen-root.img.zst` and
 flashed to `userdata` with the fastboot host's sparse/chunk splitting
 (`fastboot -S 120M flash userdata …`) after decompression and checksum
 verification. The fallback kit `reflash/` uses mtkclient in BROM/preloader
 mode with the boot0 preloader only as the handshake argument. Neither kit ever
 writes `boot`, `lk`/`lk2`, preloader, `para`, `vendor` or `system`; user
-configs under `/root/.config/Nura/` are excluded so first boot is clean.
+configs under `/root/.config/Vixen/` are excluded so first boot is clean.
 
 The device can also be rebooted into LK fastboot from the running system by
 making Linux issue the `reboot(LINUX_REBOOT_CMD_RESTART2, "bootloader")`
@@ -72,36 +72,36 @@ Recovery/Fastboot and confirm.
 
 1. OpenRC boots `getty` on tty1; `/usr/local/sbin/autologin-root` runs
    `/bin/login -f root`.
-2. `/etc/profile.d/99-nura-qt-tty1.sh` detects tty1 without `DISPLAY` and runs
-   `/usr/local/sbin/start-nura-qt`. `99-xfce-tty1.sh.disabled` and
+2. `/etc/profile.d/99-vixen-qt-tty1.sh` detects tty1 without `DISPLAY` and runs
+   `/usr/local/sbin/start-vixen-qt`. `99-xfce-tty1.sh.disabled` and
    `start-xfce` remain only as a manual XFCE fallback (Xorg/XFCE are disabled
    by default).
-3. `start-nura-qt` rotates session/daemon logs to `.1` and `exec`s
-   `dbus-run-session -- /usr/local/sbin/start-nura-qt-session` with output at
-   `/var/log/nura-qt-session.log`.
-4. `start-nura-qt-session` configures ALSA mixer routes, acquires
-   `/run/nura-qt-session.lock`, cleans stale sockets/daemons, starts
-   `nura-session-supervisor`, waits for `/run/user/0/pipewire-0`, exports the
-   Mali/Qt environment, and runs `/opt/nura-qt/nura-shell` in a restart loop.
+3. `start-vixen-qt` rotates session/daemon logs to `.1` and `exec`s
+   `dbus-run-session -- /usr/local/sbin/start-vixen-qt-session` with output at
+   `/var/log/vixen-qt-session.log`.
+4. `start-vixen-qt-session` configures ALSA mixer routes, acquires
+   `/run/vixen-qt-session.lock`, cleans stale sockets/daemons, starts
+   `vixen-session-supervisor`, waits for `/run/user/0/pipewire-0`, exports the
+   Mali/Qt environment, and runs `/opt/vixen-qt/vixen-shell` in a restart loop.
 
 Process tree:
 
 ```
-login -> dbus-run-session -> start-nura-qt-session
-  |- nura-session-supervisor
+login -> dbus-run-session -> start-vixen-qt-session
+  |- vixen-session-supervisor
   |    |- pipewire
   |    |- wireplumber
   |    |- pipewire-pulse
   |    |- headphone-daemon (Python, ACCDET polling -> amixer)
-  |- nura-shell (Qt EGLFS compositor + QML shell)
-       |- nura-music (Wayland GPU client, may survive in background)
-       |- nura-files (Wayland GPU client, foreground only)
-       |- nura-settings / nura-terminal (Wayland GPU clients, foreground only)
+  |- vixen-shell (Qt EGLFS compositor + QML shell)
+       |- vixen-music (Wayland GPU client, may survive in background)
+       |- vixen-files (Wayland GPU client, foreground only)
+       |- vixen-settings / vixen-terminal (Wayland GPU clients, foreground only)
        |- qml notes.qml / other Wayland clients while foreground
 ```
 
 `/etc/local.d/70-mali.start` mounts stock `/system` (p28) and `/vendor` (p27)
-read-only at boot; `/etc/local.d/65-nura-media-keys.start` loads the media key
+read-only at boot; `/etc/local.d/65-vixen-media-keys.start` loads the media key
 module.
 
 ## 2. Display and GPU stack
@@ -126,7 +126,7 @@ module.
     `wayland-egl` client-buffer integration turns client wl_buffers into EGL
     images/textures using gralloc native handles, so client Qt Quick scenes are
     rasterized by Mali GPU and composited by the shell's GPU scene graph.
-- WebKitGTK browser acceleration: `nura-browser` runs with
+- WebKitGTK browser acceleration: `vixen-browser` runs with
   `LD_LIBRARY_PATH=/opt/mali/lib:...`, `HYBRIS_EGLPLATFORM=wayland`,
   `LIBGLESV2=/vendor/lib64/egl/libGLES_mali.so`, `GDK_GL=gles` and
   `HardwareAccelerationPolicy.ALWAYS`. The patched libhybris `libEGL.so`
@@ -135,26 +135,26 @@ module.
   compositing/rasterization runs on Mali; CSS transform/compositor test pages
   run at ~59 fps vs ~30 fps with the previous software workaround. WebGL
   (ANGLE) remains disabled.
-- Compositor Qt environment (in `start-nura-qt-session`):
+- Compositor Qt environment (in `start-vixen-qt-session`):
   `QT_QPA_PLATFORM=eglfs`, `QT_QPA_EGLFS_FB=/dev/fb0`,
   `QT_QPA_EGLFS_INTEGRATION=none`, `QT_QPA_EGLFS_FORCE888=1`,
   `QT_WAYLAND_SERVER_BUFFER_INTEGRATION=shm-emulation-server`,
   `QT_IM_MODULE=qtvirtualkeyboard`, `LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib`.
   `main.cpp` calls `QQuickWindow::setDefaultAlphaBuffer(true)` (no LD_PRELOAD
-  shim needed) and adds `/opt/nura-qt/qml` to QML import path.
+  shim needed) and adds `/opt/vixen-qt/qml` to QML import path.
 - Display timing: the stock LCM driver's `PLL_CLOCK=210` runs the panel at a
-  measured 58.1 Hz scanout (~17.2 ms vsync). `start-nura-qt-session` retunes
+  measured 58.1 Hz scanout (~17.2 ms vsync). `start-vixen-qt-session` retunes
   the live DSI MIPI PLL to 217 through `/sys/kernel/debug/mtkfb`
   (`clk_change:217`), yielding ~60.1 Hz (~16.64 ms vsync) with no boot/kernel
   image change. The debugfs call mutates the live LCM params, so the 60 Hz
-  timing persists across display sleep/wake; `/run/nura-mipi-clk-217` avoids
+  timing persists across display sleep/wake; `/run/vixen-mipi-clk-217` avoids
   repeating it on same-boot session restarts, and it is reapplied on boot.
 - CPU scheduling: MTK HICA/PPM was switching the whole online cluster between
   the 4x1.0 GHz LITTLE cluster and the 4x1.5 GHz big cluster, while HPS core
   hotplug aggressively offlined cores (often down to one) under UI load. That
   produced sustained 30–45 fps/33 ms frame gaps during gestures even though
   the display pan cadence could hit 58–60 fps in short measurements.
-  `start-nura-qt-session` therefore fixes HICA to `L_ONLY` (big cluster
+  `start-vixen-qt-session` therefore fixes HICA to `L_ONLY` (big cluster
   CPUs 4–7; the 4x1.0 GHz LITTLE cluster CPUs 0–3 stays offline), waits for
   the cluster switch, disables HPS (`/proc/hps/enabled=0`) and brings CPUs
   5–7 online if needed. Big-core frequency scaling stays dynamic: the
@@ -175,7 +175,7 @@ The custom shell is **Vixen**; its name/version live in
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 
-`WaylandCompositor { socketName: "wayland-nura" }` contains one `WaylandOutput`
+`WaylandCompositor { socketName: "wayland-vixen" }` contains one `WaylandOutput`
 whose `Window` (id `root`, 720x1280) holds everything. Z-order:
 
 | z | Element |
@@ -203,9 +203,9 @@ Key root state:
 
 Shell helper functions:
 
-- `launchAppFromTile(title, appId, command)` → `NuraSystem.launchApp`; marks
+- `launchAppFromTile(title, appId, command)` → `VixenSystem.launchApp`; marks
   active app, clears `appHasSurface` until XDG toplevel arrives.
-- `goHome()` → clears active state/animations, then `NuraSystem.exitApp()`
+- `goHome()` → clears active state/animations, then `VixenSystem.exitApp()`
   (app decides background vs exit via `CloseApp`).
 - `handleBack()` → universal back from status bar tap: mode 2 ignores; mode 1
   invokes `appGoBack()`; otherwise `goHome()`.
@@ -227,42 +227,42 @@ Quick Settings: greeting, large clock/date, vertical battery/charge status,
 WiFi/Bluetooth/Volume tiles, brightness slider (5–100% via sysfs
 `/sys/class/leds/lcd-backlight/brightness`), close by swipe up/outside/tap.
 
-Virtual keyboard: Qt Virtual Keyboard custom `nura` style in
-`/opt/nura-qt/qml/.../Styles/nura/style.qml`; `InputPanel` slides up/down
+Virtual keyboard: Qt Virtual Keyboard custom `vixen` style in
+`/opt/vixen-qt/qml/.../Styles/vixen/style.qml`; `InputPanel` slides up/down
 (230 ms OutCubic) and compositor exposes `TextInputManager`,
 `TextInputManagerV3`, `QtTextInputMethodManager`. GPU clients receive focus
-through normal Wayland text-input protocols. The `nura` style is bound live to
-`NuraSystem` palette properties (guarded by `typeof NuraSystem` with the
+through normal Wayland text-input protocols. The `vixen` style is bound live to
+`VixenSystem` palette properties (guarded by `typeof VixenSystem` with the
 original Material colors as fallback): keyboard background uses
 `surfaceAltColor`, normal keys `surfaceLowColor`, highlighted/active keys
 `surfaceSelectedColor`, popup/selection surfaces `surfaceColor`, borders
 `borderColor`/`borderHighlightColor`, text `textPrimaryColor`/
 `textSecondaryColor`, and active indicators/caps-lock/mode accents
 `accentColor`/`knobColor`. In light mode the style switches `resourcePrefix`
-to `file:///opt/nura-qt/qml/.../Styles/nura/images/` containing dark
+to `file:///opt/vixen-qt/qml/.../Styles/vixen/images/` containing dark
 `#17212b` icon variants for light keys (white built-in qrc icons remain for
 dark themes; caps-lock active uses the white icon on the accent background and
 shift-active highlights the key background). Theme changes update the open
-keyboard live without restart; sources mirrored in `/opt/nura-qt/src/keyboard/`.
+keyboard live without restart; sources mirrored in `/opt/vixen-qt/src/keyboard/`.
 
 ## 4. Gestures and universal back animation
 
 ### Back gesture (left edge, 60 px)
 
-On press, shell calls `NuraSystem.appBackMode()`:
+On press, shell calls `VixenSystem.appBackMode()`:
 
 - **Mode 2 (ignore)** — used by Music full-screen player: gesture tracks finger
   but nothing moves and release does nothing.
 - **Mode 1 (app handles back internally / context menu)** — shell translates
   the entire `ShellSurfaceItem` right by `progress * 260` (`progress = dx/width`),
   applies the global slight fade-out (app-surface opacity 1 → 0.72 over the first
-  240 px of drag, `NuraMotion.contextBackFadeMinOpacity` /
+  240 px of drag, `VixenMotion.contextBackFadeMinOpacity` /
   `contextBackFadeMaxDistance`), and shows `globalBackReveal`: dark backing with
   the circular `back-chevron.svg` icon centered at `backInternalDragX / 2` (so
   it slides with the blank strip). The `appBackdrop` strip behind the status bar
   translates by the same `backInternalDragX` so it follows the app card. The
   Home screen stays hidden. Release beyond threshold (`width*0.22` or fast
-  flick >60 px) calls `NuraSystem.appGoBack()`, then animates the surface back to
+  flick >60 px) calls `VixenSystem.appGoBack()`, then animates the surface back to
   x=0 and opacity back to 1 over 140 ms (`contextBackFadeDuration`); cancel/short
   swipe animates both back. Mode 0 (main app menu screen) never fades.
 - **Mode 0 (system default / first menu)** — app slides right following finger
@@ -278,8 +278,8 @@ Status-bar Back tap uses the same mode logic without slide animation.
 
 ### Global internal context-menu transitions
 
-All apps share `/opt/nura-qt/qml/NuraMotion.js` (timings/easing) and
-`/opt/nura-qt/qml/NuraContextTransition.qml` (snapshot-based forward page
+All apps share `/opt/vixen-qt/qml/VixenMotion.js` (timings/easing) and
+`/opt/vixen-qt/qml/VixenContextTransition.qml` (snapshot-based forward page
 transition):
 
 - **Forward (tapping an icon/item that opens a new context menu)**: the new
@@ -323,24 +323,24 @@ removed).
 - `Repeater` creates `ShellSurfaceItem` (x=0, y=statusBar.height=66, width=720,
   height=1214, `visible: activeApp !== ""`, transform x/y for gestures).
   `onSurfaceDestroyed` calls `root.removeAppSurface(index)`.
-- Only one foreground app is tracked; NuraSystem can keep multiple backgrounded
+- Only one foreground app is tracked; VixenSystem can keep multiple backgrounded
   apps in `m_backgroundApps` (currently Music uses this via `CloseApp` returning
   true unless Kill-on-exit is on; Files/Settings/Terminal terminate).
-- Shell D-Bus service `org.nura.Shell` at `/org/nura/Shell`
-  (`ShellControlObject` in nurasystem.cpp): `PlayMusicFolder(folder)` lets a
-  foreground app switch to Music. `NuraSystem::playMusicFolder()` emits
+- Shell D-Bus service `org.vixen.Shell` at `/org/vixen/Shell`
+  (`ShellControlObject` in vixensystem.cpp): `PlayMusicFolder(folder)` lets a
+  foreground app switch to Music. `VixenSystem::playMusicFolder()` emits
   `appSwitchRequested(id,title)` so shell QML updates `activeApp`/`activeAppId`,
   terminates the requesting app, then resumes backgrounded Music with
-  `PlayFolder(folder)` + `ShowUi` or spawns `nura-music --folder <folder>` via
+  `PlayFolder(folder)` + `ShowUi` or spawns `vixen-music --folder <folder>` via
   `startAppProcess()` (shared GPU Wayland launch environment). On spawn failure
   `appSwitchFailed(message)` resets shell active state. Settings methods:
   `SetBrightness(5..100)`, `SetIdleTimeout(0..3600; 0=Never)`,
   `SetWifiEnabled(bool)`, `SetBluetoothEnabled(bool)` (queued radio toggles).
-- Theme: shell NuraSystem, SettingsBackend, FilesBackend and MusicBackend load
-  accent/background/wallpaper from QSettings `Nura/nura-settings` and watch
-  `/root/.config/Nura` for changes (live `themeChanged`). `wallpaper` may be
-  `none`, a built-in id in `/opt/nura-qt/wallpapers/<id>.svg` (aurora, sunset,
-  forest, ocean, ember, lavender) or an absolute image path; NuraSystem exposes
+- Theme: shell VixenSystem, SettingsBackend, FilesBackend and MusicBackend load
+  accent/background/wallpaper from QSettings `Vixen/vixen-settings` and watch
+  `/root/.config/Vixen` for changes (live `themeChanged`). `wallpaper` may be
+  `none`, a built-in id in `/opt/vixen-qt/wallpapers/<id>.svg` (aurora, sunset,
+  forest, ocean, ember, lavender) or an absolute image path; VixenSystem exposes
   resolved `wallpaperSource` (`file://…`). Home/status-bar and lock screen draw
   the image full-bleed with a `backgroundColor` scrim (0.42 dark / 0.55 light);
   lock screen keeps its own copy so it covers Home widgets while visible and
@@ -351,12 +351,12 @@ removed).
   minute-aligned one-shot timer (plus screen wake) instead of a 1 s timer.
   Accent values
   orange/blue/green/violet/pink/red; background shade `accent`/`black`/`light`
-  (legacy `midnight`→`accent`, `slate`→`light`). Shared `nura-theme.h` derives
+  (legacy `midnight`→`accent`, `slate`→`light`). Shared `vixen-theme.h` derives
   the palette: `accent` dark background is tinted by accent (orange `#17110c`,
   blue `#081724`, green `#091a13`, violet `#130f21`, pink `#1b0f1b`, red
   `#1c0e10`); `light` uses accent-tinted light background (accent mixed 10%
   with white), white surfaces, accent-tinted alt/selected/border colors and
-  dark text, with accent-colored icon variants. NuraSystem exposes
+  dark text, with accent-colored icon variants. VixenSystem exposes
   `accentName`/`accentColor`/`isLight` + palette; shell applies accent
   system-wide: homescreen app icons/date/
   chevrons, status-bar Back label, Quick Settings active toggle tint/border/
@@ -370,7 +370,7 @@ removed).
   increased, and the old build-version footer was removed.
 - Home now-playing ticker: the Music shortcut row integrates now-playing
   directly in its text slot (between the accent `app-music-<accent>.svg` icon
-  and chevron), with no card background. While `NuraSystem.nowPlayingVisible`
+  and chevron), with no card background. While `VixenSystem.nowPlayingVisible`
   is true (MPRIS `PlaybackStatus == Playing` with a non-empty `xesam:title`),
   `title · album` replaces the `Music` label (tap still launches Music). Text
   that fits the slot renders statically inline and crisp; wider text scrolls
@@ -378,7 +378,7 @@ removed).
   with both ends alpha-faded by a horizontal gradient mask applied as a
   layer `MultiEffect` (`maskEnabled` only when overflow, disabled for fitting
   text). Paused, stopped, or no Music player restores the `Music` label.
-  `NuraSystem` watches MPRIS service ownership with `QDBusServiceWatcher` and
+  `VixenSystem` watches MPRIS service ownership with `QDBusServiceWatcher` and
   polls `PlaybackStatus` then `Metadata` asynchronously every 1 s (in-flight
   guard, timer paused while screen off, refreshed on wake), exposing
   `nowPlayingVisible`/`nowPlayingTitle`/`nowPlayingAlbum`. Music advertises
@@ -413,22 +413,22 @@ removed).
 ## 5.1 Connectivity (Wi-Fi / Bluetooth)
 
 Wi-Fi and Bluetooth toggles persist their last state in
-`/root/.config/Nura/nura-shell.conf` under `[General]` as `wifiEnabled` and
-`bluetoothEnabled` (written by `NuraSystem::toggleWifi`/`toggleBluetooth` after
-a successful radio change). `NuraSystem::notifyBootComplete()` schedules
+`/root/.config/Vixen/vixen-shell.conf` under `[General]` as `wifiEnabled` and
+`bluetoothEnabled` (written by `VixenSystem::toggleWifi`/`toggleBluetooth` after
+a successful radio change). `VixenSystem::notifyBootComplete()` schedules
 `applySavedWirelessStates()`, which applies persisted Wi-Fi via
 `nmcli radio wifi on|off` and Bluetooth via `bluetoothctl power on|off` with
 short retries until services are ready; user toggles cancel pending apply
-generations. `nura-wmt-daemon` reads `wifiEnabled` directly so it does not
+generations. `vixen-wmt-daemon` reads `wifiEnabled` directly so it does not
 force Wi-Fi on at boot when the saved preference is off.
 
 - Kernel (image `#22`) builds the full MT6755 connectivity tree in-tree:
   `CONFIG_MTK_COMBO`, `CONFIG_MTK_COMBO_CHIP_CONSYS_6755`,
   `CONFIG_MTK_COMBO_WIFI`, `CONFIG_MTK_COMBO_BT`, `CONFIG_BT`,
   `CONFIG_BT_HCIVHCI`, `CONFIG_RFKILL`, `CONFIG_RD_XZ`. Recovery p1 carries
-  the kernel + patched battery DTB + XZ initramfs (`nura-recovery-vixen-splash.img`;
-  earlier snapshots used `nura-recovery-conn5.img`).
-- `/usr/local/bin/nura-wmt-daemon` (started by `/etc/local.d/80-connectivity.start`
+  the kernel + patched battery DTB + XZ initramfs (`vixen-recovery-vixen-splash.img`;
+  earlier snapshots used `vixen-recovery-conn5.img`).
+- `/usr/local/bin/vixen-wmt-daemon` (started by `/etc/local.d/80-connectivity.start`
   after `/vendor` is mounted) opens `/dev/wmtdetect`, queries the SoC chip id
   (`0x6755`), issues `SET_CHIP_ID` and `DO_MODULE_INIT`, opens `/dev/stpwmt`,
   sets BTIF full mode (`SET_STP_MODE 0x23`), and serves the kernel WMT command
@@ -439,10 +439,10 @@ force Wi-Fi on at boot when the saved preference is off.
   writes `"S"` to `/dev/wmtWifi` to power the station interface, waits for
   `wlan0`, and runs `nmcli radio wifi on` so NetworkManager manages the radio.
   If persistent `[General] wifiEnabled=false` is set in
-  `/root/.config/Nura/nura-shell.conf`, it instead runs `nmcli radio wifi off`
+  `/root/.config/Vixen/vixen-shell.conf`, it instead runs `nmcli radio wifi off`
   and skips the enable/wait loop so a user-disabled Wi-Fi stays off at boot.
-  Log: `/var/log/nura-wmt.log`.
-- `/usr/local/bin/nura-bt-daemon` (started by `/etc/local.d/81-nura-bt.start`)
+  Log: `/var/log/vixen-wmt.log`.
+- `/usr/local/bin/vixen-bt-daemon` (started by `/etc/local.d/81-vixen-bt.start`)
   opens `/dev/stpbt` (H4 stream over STP BT channel, triggers WMT BT power on)
   and `/dev/vhci`, creates a virtual BR/EDR HCI device, reassembles H4 packets
   from `/dev/stpbt` and forwards them to `/dev/vhci`, and forwards host HCI
@@ -450,8 +450,8 @@ force Wi-Fi on at boot when the saved preference is off.
   type `bluetooth`: unblocked (`0`) calls `HCIDEVUP` (keeping `HCI_AUTO_OFF`
   cleared and `hci0` up), blocked (`1`) clears its state while kernel rfkill
   closes the device. Kernel HCI setup completes as `MTK MT0326 #1`
-  (`00:00:46:03:26:01`); `Settings`/`NuraSystem` toggle the same rfkill switch.
-  Log: `/var/log/nura-bt.log`.
+  (`00:00:46:03:26:01`); `Settings`/`VixenSystem` toggle the same rfkill switch.
+  Log: `/var/log/vixen-bt.log`.
 - WiFi is managed by NetworkManager + `wpa_supplicant`; `wlan0`/`p2p0` are
   created by the WLAN-GEN2 driver during WMT WiFi power-up. WiFi scan and BT
   HCI run concurrently over the shared BTIF/CONSYS transport.
@@ -459,8 +459,8 @@ force Wi-Fi on at boot when the saved preference is off.
   system service started by `/etc/local.d/82-bluez.start` (pidfile
   `/run/bluetoothd.pid`, log `/var/log/bluetoothd.log`), after the vhci bridge
   creates `hci0`; adapter name is set in `/etc/bluetooth/main.conf`
-  (`Name = Nura YMP-A1`). `bluetoothd` registers PipeWire/BlueZ audio endpoints
-  (A2DP sink/source). Shell `NuraSystem` and SettingsBackend treat BlueZ
+  (`Name = Vixen YMP-A1`). `bluetoothd` registers PipeWire/BlueZ audio endpoints
+  (A2DP sink/source). Shell `VixenSystem` and SettingsBackend treat BlueZ
   `Adapter1.Powered` as the Bluetooth on/off truth when available; toggles go
   through `bluetoothctl power on|off` (rfkill fallback). Settings uses the
   BlueZ D-Bus API directly (agent registration, ObjectManager device poll,
@@ -485,11 +485,11 @@ force Wi-Fi on at boot when the saved preference is off.
 
 ## 6. Power, lock screen and session state
 
-- `NuraSystem` owns hardware/power state:
+- `VixenSystem` owns hardware/power state:
   - `screenOn`, `idleTimeoutSeconds` (default 60 s, bounds 0–3600 where 0 =
-    Never, QSettings `Nura/nura-shell` `idleTimeoutSeconds`, env
-    `NURA_IDLE_TIMEOUT` override).
-  - `screenOff()` saves raw backlight to `/run/nura-qt-backlight-saved`, stops
+    Never, QSettings `Vixen/vixen-shell` `idleTimeoutSeconds`, env
+    `VIXEN_IDLE_TIMEOUT` override).
+  - `screenOff()` saves raw backlight to `/run/vixen-qt-backlight-saved`, stops
     idle timer, emits `screenOnChanged` and fades the backlight to 0 over
     200 ms (16 ms smoothstep steps); `screenWake()` fades 0→saved raw over
     220 ms, removes the saved file and restarts the idle timer.
@@ -501,11 +501,11 @@ force Wi-Fi on at boot when the saved preference is off.
     `syncBacklightInterfaces()` to repair any mismatch. The OpenRC `backlight`
     service is removed from the `default` runlevel and its cached value
     `/var/cache/rc/backlight` deleted, so it can no longer restore a stale `0`
-    over the initramfs splash; `start-nura-qt-session` and
+    over the initramfs splash; `start-vixen-qt-session` and
     `/etc/local.d/45-backlight.start` likewise write/sync both nodes.
-    `~NuraSystem()`/`~` stops any fade and restores if off.
+    `~VixenSystem()`/`~` stops any fade and restores if off.
   - `reboot()`/`powerOff()` restore brightness, create
-    `/run/nura-qt-session-stop`, then launch `/usr/sbin/{reboot,poweroff}`. The
+    `/run/vixen-qt-session-stop`, then launch `/usr/sbin/{reboot,poweroff}`. The
     session loop/start script sees the stop marker and does not respawn.
 - Power key (mtk-kpd `KEY_POWER`, Qt `Key_PowerOff/PowerDown/...`):
   - short press: if screen off → lock screen + `screenWake`; if screen on →
@@ -535,7 +535,7 @@ force Wi-Fi on at boot when the saved preference is off.
   height or velocity > 0.30 with peak > 30 px animates to `height`, then clears
   `locked` (underlying home/app preserved). Touch is ignored while
   `screenOn == false` (dark backlight), so only power key wakes.
-- Idle timer (`QTimer` in NuraSystem): gated by `m_bootComplete`; it is not
+- Idle timer (`QTimer` in VixenSystem): gated by `m_bootComplete`; it is not
   armed during shell startup/splash. QML `bootRevealAnim.onFinished` (normal
   boot) or `onFrameSwapped` (boot-logs mode, no splash) calls
   `notifyBootComplete()`, which arms the configured timeout from that moment.
@@ -552,12 +552,12 @@ force Wi-Fi on at boot when the saved preference is off.
   `WirelessEnabled`; rfkill/sysfs remain the fallback. Periodic refresh is 3 s
   (battery/brightness every tick, volume every other tick = 6 s; volume-key
   actions poll immediately) and wireless polling is 8 s; all timers pause
-  while the screen is off. The session loop launches `nura-shell` with
+  while the screen is off. The session loop launches `vixen-shell` with
   `nice -n -5`, so foreground apps inherit the modest priority boost for
   smoother interaction. The shell sets `QSG_RENDER_LOOP=basic` before
   constructing QGuiApplication (unless overridden); Qt child apps inherit it,
   avoiding threaded-render-loop frame jitter on the fbdev/libhybris pipeline.
-  NuraSystem also keeps its ACCDET `/dev/input/event0` fd open across the
+  VixenSystem also keeps its ACCDET `/dev/input/event0` fd open across the
   500 ms headphone polls instead of open/ioctl/close each tick (opening evdev
   here costs ~40 ms and caused periodic half-second frame stalls). The session
   startup runtime tuning (above) keeps all four big cores online with dynamic
@@ -569,22 +569,22 @@ force Wi-Fi on at boot when the saved preference is off.
   when idle; before the CPU tuning HPS could drop the same scroll to
   ~30–45 fps with 33 ms gaps, and the stock panel timing was 58.1 Hz.
 - Lock screen/power menu overlays block touch to apps underneath (z 150/160).
-- Debug runtime controls (Settings > Debug; `/usr/local/sbin/nura-debugctl`,
-  state markers in `/run/nura-debug`, all reset on reboot):
+- Debug runtime controls (Settings > Debug; `/usr/local/sbin/vixen-debugctl`,
+  state markers in `/run/vixen-debug`, all reset on reboot):
   - `smallcores on|off`: manually onlines/offlines CPUs 0–3 while HPS remains
     disabled and HICA stays fixed to `L_ONLY`; online small cores get
     interactive cpufreq (or max pins when force-max-clock is active).
   - `maxclock on|off`: pins every online core to `cpuinfo_max_freq` while
-    `/run/nura-debug/max-clock` exists; off restores interactive dynamic
+    `/run/vixen-debug/max-clock` exists; off restores interactive dynamic
     scaling and `target_loads=30`/big-core hispeed frequency.
   - Brightness persistence: Settings brightness is saved as `brightnessPercent`
-    in `Nura/nura-shell.conf` and reapplied after boot; when the idle timeout
+    in `Vixen/vixen-shell.conf` and reapplied after boot; when the idle timeout
     exceeds 10 s the shell dims to 25% for the last 10 s and restores on
     input/wake.
-  - `maxbrightness on|off`: NuraSystem watches `/run/nura-debug` with a
+  - `maxbrightness on|off`: VixenSystem watches `/run/vixen-debug` with a
     `QFileSystemWatcher` (and shell D-Bus `RefreshDebug` applies immediately).
     Enabling saves the current raw backlight to
-    `/run/nura-debug/brightness-saved`, forces max raw while screen is on,
+    `/run/vixen-debug/brightness-saved`, forces max raw while screen is on,
     ignores `SetBrightness`, and reports 100%; disabling restores the saved
     raw brightness. Wake while forced uses max; screen-off still turns the
     backlight off.
@@ -597,30 +597,30 @@ force Wi-Fi on at boot when the saved preference is off.
     this kernel, so the helper verifies via read-only
     `/proc/mtk_battery_cmd/battery_cmd` `cmd_discharging` 0/1). Never `cat`
     `current_cmd` itself: its read/open path has the side effect of disabling
-    charging. `/run/nura-debug/usb-charging-disabled` tracks the UI state.
-  - `xfce`: creates `/run/nura-qt-session-stop`, spawns a detached `setsid`
-    launcher that waits for `/run/nura-qt-session.lock` to disappear and runs
+    charging. `/run/vixen-debug/usb-charging-disabled` tracks the UI state.
+  - `xfce`: creates `/run/vixen-qt-session-stop`, spawns a detached `setsid`
+    launcher that waits for `/run/vixen-qt-session.lock` to disappear and runs
     `/usr/local/sbin/start-xfce` (Xorg fbdev + xfce4-session), then sends TERM
-    to `start-nura-qt-session` for clean Qt session teardown. The stop marker
+    to `start-vixen-qt-session` for clean Qt session teardown. The stop marker
     prevents the tty profile from restarting Qt before shutdown; reboot clears
-    `/run` and returns to the Nura Qt shell.
+    `/run` and returns to the Vixen Qt shell.
   - `bootlogs on|off`: persistent setting in
-    `/root/.config/Nura/nura-shell.conf` `[General] bootLogs=true|false`;
-    read by initramfs, session script and `NuraSystem` to disable the boot
+    `/root/.config/Vixen/vixen-shell.conf` `[General] bootLogs=true|false`;
+    read by initramfs, session script and `VixenSystem` to disable the boot
     splash and show kernel/console logs.
-  - `softreboot`: touches `/run/nura-soft-reboot` and kills `nura-shell`
+  - `softreboot`: touches `/run/vixen-soft-reboot` and kills `vixen-shell`
     after a short delay; the session loop kills foreground apps and restarts
     the shell with the boot animation (no OS reboot).
   - `usb-network off|on`: off switches the Android gadget from `rndis` to
-    `mtp` (keeping charging), starts `/usr/local/bin/nura-mtp` and marks
-    `/run/nura-debug/usb-network-disabled`; on stops MTP, restores `rndis0`
+    `mtp` (keeping charging), starts `/usr/local/bin/vixen-mtp` and marks
+    `/run/vixen-debug/usb-network-disabled`; on stops MTP, restores `rndis0`
     and its static `172.16.42.1/16` address. The MTP responder speaks
     MTP/PTP on `/dev/mtp_usb` (process comm `MtpServer`), exposing only the
     mounted external SD card for host listing/download/upload/delete
     (`mtp-files`, `mtp-getfile`, `mtp-sendfile <local> /Music` verified to
     land on the SD card with matching SHA-256; internal `/root` is not
     exposed).
-  - Reboot action calls shell D-Bus `Reboot` → `NuraSystem::reboot()` (wake,
+  - Reboot action calls shell D-Bus `Reboot` → `VixenSystem::reboot()` (wake,
     write stop marker, detached `/usr/sbin/reboot`); helper `reboot` is a
     fallback.
 
@@ -629,12 +629,12 @@ force Wi-Fi on at boot when the saved preference is off.
 - PipeWire/pipewiresink are the audio path; `headphone-daemon` polls ACCDET
   switches at `/dev/input/event0` and runs `amixer` routes for speaker vs wired
   headphone (safe headphone PGA settings). The daemon is supervised.
-- Media keys module `/opt/nura-qt/nura_media_keys.ko` creates an input device
-  `nura-media-keys` (`/dev/input/event3`) using orphan DT EINT nodes:
+- Media keys module `/opt/vixen-qt/vixen_media_keys.ko` creates an input device
+  `vixen-media-keys` (`/dev/input/event3`) using orphan DT EINT nodes:
   - `mediatek,contactskey` → `KEY_NEXTSONG` (physical Seek button)
   - `mediatek,nextsongkey` → `KEY_PLAYPAUSE`
   - `mediatek,previoussongkey` → `KEY_PREVIOUSSONG`
-- NuraSystem event filter catches Qt volume/media keys; volume uses `wpctl` in
+- VixenSystem event filter catches Qt volume/media keys; volume uses `wpctl` in
   5% steps, media keys call `sendMprisCommand()` to the first
   `org.mpris.MediaPlayer2.*` service and emit OSD signals; shell shows
   1.4 s volume/media OSDs (hidden for active Music).

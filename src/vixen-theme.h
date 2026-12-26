@@ -5,7 +5,7 @@
 #include <QString>
 
 /*
- * Shared Nura theme palette.
+ * Shared Vixen theme palette.
  *
  * background options:
  *   accent  — dark background tinted by the chosen accent (legacy "midnight")
@@ -18,7 +18,7 @@
  * buttons, toggles, sliders and text must consume these values rather than
  * hardcoded surface/text colours so every app follows the active theme.
  */
-struct NuraTheme {
+struct VixenTheme {
     bool light = false;
     QString accentName = QStringLiteral("orange");
     QString accentColor = QStringLiteral("#e07030");
@@ -39,7 +39,7 @@ struct NuraTheme {
     QString knobColor = QStringLiteral("#cfe3ff");
 };
 
-inline QString nuraNormalizeAccent(const QString &value)
+inline QString vixenNormalizeAccent(const QString &value)
 {
     const QString a = value.trimmed().toLower();
     if (a == QStringLiteral("blue") || a == QStringLiteral("green") ||
@@ -49,7 +49,7 @@ inline QString nuraNormalizeAccent(const QString &value)
     return QStringLiteral("orange");
 }
 
-inline QString nuraNormalizeBackground(const QString &value)
+inline QString vixenNormalizeBackground(const QString &value)
 {
     const QString b = value.trimmed().toLower();
     if (b == QStringLiteral("black"))
@@ -59,7 +59,7 @@ inline QString nuraNormalizeBackground(const QString &value)
     return QStringLiteral("accent"); // "accent", legacy "midnight", default
 }
 
-inline QString nuraAccentColorFor(const QString &accent)
+inline QString vixenAccentColorFor(const QString &accent)
 {
     if (accent == QStringLiteral("blue"))
         return QStringLiteral("#3f8fd2");
@@ -74,7 +74,7 @@ inline QString nuraAccentColorFor(const QString &accent)
     return QStringLiteral("#e07030");
 }
 
-inline QString nuraMixHex(const QString &a, const QString &b, double bWeight)
+inline QString vixenMixHex(const QString &a, const QString &b, double bWeight)
 {
     const QColor ca(a);
     const QColor cb(b);
@@ -86,7 +86,7 @@ inline QString nuraMixHex(const QString &a, const QString &b, double bWeight)
     return r.name();
 }
 
-inline QString nuraAccentBackgroundColorFor(const QString &accent)
+inline QString vixenAccentBackgroundColorFor(const QString &accent)
 {
     if (accent == QStringLiteral("blue"))
         return QStringLiteral("#081724");
@@ -101,31 +101,31 @@ inline QString nuraAccentBackgroundColorFor(const QString &accent)
     return QStringLiteral("#17110c");
 }
 
-inline QString nuraLightBackgroundColorFor(const QString &accent)
+inline QString vixenLightBackgroundColorFor(const QString &accent)
 {
-    return nuraMixHex(nuraAccentColorFor(accent), QStringLiteral("#ffffff"), 0.90);
+    return vixenMixHex(vixenAccentColorFor(accent), QStringLiteral("#ffffff"), 0.90);
 }
 
-inline NuraTheme nuraMakeTheme(const QString &rawAccent, const QString &rawBackground)
+inline VixenTheme vixenMakeTheme(const QString &rawAccent, const QString &rawBackground)
 {
-    NuraTheme t;
-    t.accentName = nuraNormalizeAccent(rawAccent);
-    t.accentColor = nuraAccentColorFor(t.accentName);
-    t.backgroundName = nuraNormalizeBackground(rawBackground);
+    VixenTheme t;
+    t.accentName = vixenNormalizeAccent(rawAccent);
+    t.accentColor = vixenAccentColorFor(t.accentName);
+    t.backgroundName = vixenNormalizeBackground(rawBackground);
     t.light = (t.backgroundName == QStringLiteral("light"));
 
     if (t.light) {
         // Bright accent-tinted mode: accent-tinted page, subtly tinted
         // surfaces, accent-tinted control/selected/border shades, dark text.
-        t.backgroundColor = nuraLightBackgroundColorFor(t.accentName);
-        t.surfaceColor = nuraMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.97);
-        t.surfaceAltColor = nuraMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.84);
-        t.surfaceSelectedColor = nuraMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.72);
-        t.surfaceOffColor = nuraMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.88);
-        t.surfaceLowColor = nuraMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.94);
-        t.borderColor = nuraMixHex(t.accentColor, QStringLiteral("#c8d1d9"), 0.84);
-        t.borderStrongColor = nuraMixHex(t.accentColor, QStringLiteral("#9aa8b5"), 0.76);
-        t.borderHighlightColor = nuraMixHex(t.accentColor, QStringLiteral("#7f8f9e"), 0.55);
+        t.backgroundColor = vixenLightBackgroundColorFor(t.accentName);
+        t.surfaceColor = vixenMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.97);
+        t.surfaceAltColor = vixenMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.84);
+        t.surfaceSelectedColor = vixenMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.72);
+        t.surfaceOffColor = vixenMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.88);
+        t.surfaceLowColor = vixenMixHex(t.accentColor, QStringLiteral("#ffffff"), 0.94);
+        t.borderColor = vixenMixHex(t.accentColor, QStringLiteral("#c8d1d9"), 0.84);
+        t.borderStrongColor = vixenMixHex(t.accentColor, QStringLiteral("#9aa8b5"), 0.76);
+        t.borderHighlightColor = vixenMixHex(t.accentColor, QStringLiteral("#7f8f9e"), 0.55);
         t.textPrimaryColor = QStringLiteral("#17212b");
         t.textSecondaryColor = QStringLiteral("#243445");
         t.textMutedColor = QStringLiteral("#5f7284");
@@ -151,15 +151,15 @@ inline NuraTheme nuraMakeTheme(const QString &rawAccent, const QString &rawBackg
         // Accent mode: dark accent-tinted background plus accent-tinted
         // surfaces, controls, selected states and borders — every app card,
         // panel and button must use these baseline palette values.
-        t.backgroundColor = nuraAccentBackgroundColorFor(t.accentName);
-        t.surfaceColor = nuraMixHex(t.accentColor, QStringLiteral("#12151a"), 0.86);
-        t.surfaceAltColor = nuraMixHex(t.accentColor, QStringLiteral("#171b21"), 0.78);
-        t.surfaceSelectedColor = nuraMixHex(t.accentColor, QStringLiteral("#1c2128"), 0.68);
-        t.surfaceOffColor = nuraMixHex(t.accentColor, QStringLiteral("#12151a"), 0.88);
-        t.surfaceLowColor = nuraMixHex(t.accentColor, QStringLiteral("#0d1014"), 0.92);
-        t.borderColor = nuraMixHex(t.accentColor, QStringLiteral("#2b3138"), 0.82);
-        t.borderStrongColor = nuraMixHex(t.accentColor, QStringLiteral("#3a434d"), 0.72);
-        t.borderHighlightColor = nuraMixHex(t.accentColor, QStringLiteral("#4b5662"), 0.60);
+        t.backgroundColor = vixenAccentBackgroundColorFor(t.accentName);
+        t.surfaceColor = vixenMixHex(t.accentColor, QStringLiteral("#12151a"), 0.86);
+        t.surfaceAltColor = vixenMixHex(t.accentColor, QStringLiteral("#171b21"), 0.78);
+        t.surfaceSelectedColor = vixenMixHex(t.accentColor, QStringLiteral("#1c2128"), 0.68);
+        t.surfaceOffColor = vixenMixHex(t.accentColor, QStringLiteral("#12151a"), 0.88);
+        t.surfaceLowColor = vixenMixHex(t.accentColor, QStringLiteral("#0d1014"), 0.92);
+        t.borderColor = vixenMixHex(t.accentColor, QStringLiteral("#2b3138"), 0.82);
+        t.borderStrongColor = vixenMixHex(t.accentColor, QStringLiteral("#3a434d"), 0.72);
+        t.borderHighlightColor = vixenMixHex(t.accentColor, QStringLiteral("#4b5662"), 0.60);
         t.textPrimaryColor = QStringLiteral("#f1f5f9");
         t.textSecondaryColor = QStringLiteral("#d4dee8");
         t.textMutedColor = QStringLiteral("#9aa7b4");

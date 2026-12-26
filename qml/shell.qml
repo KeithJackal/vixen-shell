@@ -6,7 +6,7 @@ import QtQuick.VirtualKeyboard
 import QtWayland.Compositor
 import QtWayland.Compositor.XdgShell
 import QtQuick.Effects
-import "qml/NuraMotion.js" as NuraMotion
+import "qml/VixenMotion.js" as VixenMotion
 
 /*
  * Vixen mobile shell — Qt Wayland compositor UI (720x1280, status bar 66px).
@@ -22,16 +22,16 @@ import "qml/NuraMotion.js" as NuraMotion
  * or scale) matching the shell design; the internal-back chevron/backing is
  * drawn behind the sliding app surface in globalBackReveal.
  *
- * Asset paths are resolved through NuraSystem.dataDirUrl (NuraPaths in C++),
- * so the same QML runs from /opt/nura-qt on the YMP-A1 device or from a
+ * Asset paths are resolved through VixenSystem.dataDirUrl (VixenPaths in C++),
+ * so the same QML runs from /opt/vixen-qt on the YMP-A1 device or from a
  * standalone install prefix. The app tile commands retain the historical
- * /opt/nura-qt/apps/... form; NuraSystem::launchApp() rewrites that prefix to
+ * /opt/vixen-qt/apps/... form; VixenSystem::launchApp() rewrites that prefix to
  * the resolved data directory. See docs/ARCHITECTURE.md for the full state
  * machine and docs/APPS.md for the app control protocol.
  */
 WaylandCompositor {
     id: compositor
-    socketName: "wayland-nura"
+    socketName: "wayland-vixen"
 
     ListModel { id: shellSurfaces }
 
@@ -86,25 +86,25 @@ WaylandCompositor {
             property bool mediaOsdVisible: false
             property string mediaOsdAction: "playpause"
             property real appBackdropOpacity: 0
-            property color accentColor: NuraSystem.accentColor
-            readonly property string accentName: NuraSystem.accentName
-            readonly property string dataDirUrl: NuraSystem.dataDirUrl
-            readonly property bool isLight: NuraSystem.isLight
-            property color backgroundColor: NuraSystem.backgroundColor
-            property color surfaceColor: NuraSystem.surfaceColor
-            property color surfaceAltColor: NuraSystem.surfaceAltColor
-            property color surfaceSelectedColor: NuraSystem.surfaceSelectedColor
-            property color surfaceOffColor: NuraSystem.surfaceOffColor
-            property color surfaceLowColor: NuraSystem.surfaceLowColor
-            property color borderColor: NuraSystem.borderColor
-            property color borderStrongColor: NuraSystem.borderStrongColor
-            property color borderHighlightColor: NuraSystem.borderHighlightColor
-            property color textPrimaryColor: NuraSystem.textPrimaryColor
-            property color textSecondaryColor: NuraSystem.textSecondaryColor
-            property color textMutedColor: NuraSystem.textMutedColor
-            property color textFaintColor: NuraSystem.textFaintColor
-            property color knobColor: NuraSystem.knobColor
-            readonly property string wallpaperSource: NuraSystem.wallpaperSource
+            property color accentColor: VixenSystem.accentColor
+            readonly property string accentName: VixenSystem.accentName
+            readonly property string dataDirUrl: VixenSystem.dataDirUrl
+            readonly property bool isLight: VixenSystem.isLight
+            property color backgroundColor: VixenSystem.backgroundColor
+            property color surfaceColor: VixenSystem.surfaceColor
+            property color surfaceAltColor: VixenSystem.surfaceAltColor
+            property color surfaceSelectedColor: VixenSystem.surfaceSelectedColor
+            property color surfaceOffColor: VixenSystem.surfaceOffColor
+            property color surfaceLowColor: VixenSystem.surfaceLowColor
+            property color borderColor: VixenSystem.borderColor
+            property color borderStrongColor: VixenSystem.borderStrongColor
+            property color borderHighlightColor: VixenSystem.borderHighlightColor
+            property color textPrimaryColor: VixenSystem.textPrimaryColor
+            property color textSecondaryColor: VixenSystem.textSecondaryColor
+            property color textMutedColor: VixenSystem.textMutedColor
+            property color textFaintColor: VixenSystem.textFaintColor
+            property color knobColor: VixenSystem.knobColor
+            readonly property string wallpaperSource: VixenSystem.wallpaperSource
             property bool splashActive: false
             property bool shellRevealed: false
             property bool bootSequenceStarted: false
@@ -160,7 +160,7 @@ WaylandCompositor {
                 if (root.bootSequenceStarted)
                     return
                 root.bootSequenceStarted = true
-                if (NuraSystem.bootLogs) {
+                if (VixenSystem.bootLogs) {
                     root.splashActive = false
                     root.shellRevealed = true
                     return
@@ -202,7 +202,7 @@ WaylandCompositor {
             }
 
             onLockedChanged: {
-                if (root.locked && NuraSystem.screenOn)
+                if (root.locked && VixenSystem.screenOn)
                     root.startLockIntro()
                 else if (!root.locked)
                     root.resetLockHint()
@@ -215,17 +215,17 @@ WaylandCompositor {
             }
 
             onFrameSwapped: {
-                NuraSystem.notifyFirstFrame()
+                VixenSystem.notifyFirstFrame()
                 // In bootLogs mode there is no splash animation; the shell is
                 // fully up at the first swapped frame. In normal boot the
                 // splash animation calls notifyBootComplete when it finishes.
                 if (!root.splashActive)
-                    NuraSystem.notifyBootComplete()
+                    VixenSystem.notifyBootComplete()
             }
 
             function openQuickSettings() {
                 root.quickSettingsOpen = true
-                brightnessSlider.value = NuraSystem.brightnessPercent
+                brightnessSlider.value = VixenSystem.brightnessPercent
             }
 
             function closeQuickSettings() {
@@ -239,11 +239,11 @@ WaylandCompositor {
                 if (command && command.length > 0) {
                     root.activeApp = title
                     root.activeAppId = appId
-                    if (!NuraSystem.launchApp(appId, command))
+                    if (!VixenSystem.launchApp(appId, command))
                         root.appLaunchError = "Could not start " + title
                 } else {
-                    if (NuraSystem.appRunning)
-                        NuraSystem.stopApp()
+                    if (VixenSystem.appRunning)
+                        VixenSystem.stopApp()
                     root.activeApp = title
                     root.activeAppId = ""
                 }
@@ -277,8 +277,8 @@ WaylandCompositor {
                 root.homeGestureActive = false
                 root.homeAnimating = false
                 root.homeCompleting = false
-                if (NuraSystem.appRunning)
-                    NuraSystem.exitApp()
+                if (VixenSystem.appRunning)
+                    VixenSystem.exitApp()
                 if (hideBackdropImmediately === true) {
                     appBackdropAnim.stop()
                     root.appBackdropOpacity = 0
@@ -286,7 +286,7 @@ WaylandCompositor {
             }
 
             function lockAndSleep() {
-                var lockWasVisible = root.locked && NuraSystem.screenOn
+                var lockWasVisible = root.locked && VixenSystem.screenOn
                 lockAnim.stop()
                 lockSleepHideTimer.stop()
                 root.quickSettingsOpen = false
@@ -301,20 +301,20 @@ WaylandCompositor {
                 // visible, otherwise keep Home/app visible and only show the
                 // lock screen when waking again.
                 root.locked = lockWasVisible
-                NuraSystem.screenOff()
+                VixenSystem.screenOff()
                 if (lockWasVisible)
                     lockSleepHideTimer.restart()
             }
 
             function handlePowerShortPress() {
-                if (!NuraSystem.screenOn) {
+                if (!VixenSystem.screenOn) {
                     lockAnim.stop()
                     lockSleepHideTimer.stop()
                     root.lockDragY = 0
                     root.lockAnimating = false
                     root.lockCompleting = false
                     root.powerMenuOpen = false
-                    NuraSystem.screenWake()
+                    VixenSystem.screenWake()
                     root.locked = true
                 } else {
                     root.lockAndSleep()
@@ -322,20 +322,20 @@ WaylandCompositor {
             }
 
             function handlePowerLongPress() {
-                if (!NuraSystem.screenOn) {
+                if (!VixenSystem.screenOn) {
                     lockAnim.stop()
                     lockSleepHideTimer.stop()
                     root.lockDragY = 0
                     root.lockAnimating = false
                     root.lockCompleting = false
-                    NuraSystem.screenWake()
+                    VixenSystem.screenWake()
                     root.locked = true
                 }
                 root.powerMenuOpen = true
             }
 
             function handleBack() {
-                var mode = NuraSystem.appBackMode()
+                var mode = VixenSystem.appBackMode()
                 if (mode === 2) {
                     backAnim.stop()
                     backInternalOpacityAnim.stop()
@@ -348,7 +348,7 @@ WaylandCompositor {
                     root.backIgnored = true
                     return
                 }
-                if (NuraSystem.appGoBack()) {
+                if (VixenSystem.appGoBack()) {
                     backAnim.stop()
                     backInternalAnim.stop()
                     backInternalOpacityAnim.stop()
@@ -522,7 +522,7 @@ WaylandCompositor {
                     root.splashActive = false
                     root.shellRevealed = true
                     bootLoader.loaderRunning = false
-                    NuraSystem.notifyBootComplete()
+                    VixenSystem.notifyBootComplete()
                 }
             }
 
@@ -551,7 +551,7 @@ WaylandCompositor {
                 interval: 2430
                 repeat: false
                 onTriggered: {
-                    if (root.locked && NuraSystem.screenOn)
+                    if (root.locked && VixenSystem.screenOn)
                         lockHintSwapAnim.restart()
                 }
             }
@@ -619,7 +619,7 @@ WaylandCompositor {
                 target: root
                 property: "internalBackOpacity"
                 to: 1
-                duration: NuraMotion.contextBackFadeDuration
+                duration: VixenMotion.contextBackFadeDuration
                 easing.type: Easing.OutCubic
             }
 
@@ -686,7 +686,7 @@ WaylandCompositor {
                 id: lockSleepHideTimer
                 interval: 260
                 onTriggered: {
-                    if (!NuraSystem.screenOn) {
+                    if (!VixenSystem.screenOn) {
                         root.lockAnimating = false
                         root.lockCompleting = false
                         root.locked = false
@@ -703,7 +703,7 @@ WaylandCompositor {
                     root.lockCompleting = false
                     root.locked = false
                     root.lockDragY = 0
-                    NuraSystem.screenWake()
+                    VixenSystem.screenWake()
                 }
             }
 
@@ -718,7 +718,7 @@ WaylandCompositor {
             }
 
             Connections {
-                target: NuraSystem
+                target: VixenSystem
                 function onVolumeKey() {
                     root.showVolumeOsd()
                 }
@@ -732,11 +732,11 @@ WaylandCompositor {
                     root.handlePowerLongPress()
                 }
                 function onIdleTimeout() {
-                    if (NuraSystem.screenOn)
+                    if (VixenSystem.screenOn)
                         root.lockAndSleep()
                 }
                 function onScreenOnChanged() {
-                    if (NuraSystem.screenOn) {
+                    if (VixenSystem.screenOn) {
                         root.updateClock()
                         if (root.locked)
                             root.startLockIntro()
@@ -774,12 +774,12 @@ WaylandCompositor {
             // with both ends alpha-faded.
             component NowPlayingTicker: Item {
                 id: ticker
-                property string tickerTitle: NuraSystem.nowPlayingTitle
-                property string tickerAlbum: NuraSystem.nowPlayingAlbum
+                property string tickerTitle: VixenSystem.nowPlayingTitle
+                property string tickerAlbum: VixenSystem.nowPlayingAlbum
                 property int tickerGap: 72
                 readonly property real contentWidth: copy1.childrenRect.width
                 readonly property bool overflow: contentWidth > tContent.width
-                visible: NuraSystem.nowPlayingVisible
+                visible: VixenSystem.nowPlayingVisible
 
                 function restartTicker() {
                     tickerScroll.stop()
@@ -798,7 +798,7 @@ WaylandCompositor {
                 Component.onCompleted: restartTicker()
 
                 Connections {
-                    target: NuraSystem
+                    target: VixenSystem
                     function onNowPlayingChanged() {
                         Qt.callLater(ticker.restartTicker)
                     }
@@ -1000,8 +1000,8 @@ WaylandCompositor {
                                 sourceSize.height: 30
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                opacity: (NuraSystem.muted || NuraSystem.volumePercent <= 0)
-                                         ? (NuraSystem.muted ? 0.65 : 1.0) : 0
+                                opacity: (VixenSystem.muted || VixenSystem.volumePercent <= 0)
+                                         ? (VixenSystem.muted ? 0.65 : 1.0) : 0
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
@@ -1013,8 +1013,8 @@ WaylandCompositor {
                                 sourceSize.height: 30
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                opacity: (!NuraSystem.muted && NuraSystem.volumePercent > 0
-                                          && NuraSystem.volumePercent <= 33) ? 1 : 0
+                                opacity: (!VixenSystem.muted && VixenSystem.volumePercent > 0
+                                          && VixenSystem.volumePercent <= 33) ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
@@ -1026,8 +1026,8 @@ WaylandCompositor {
                                 sourceSize.height: 30
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                opacity: (!NuraSystem.muted && NuraSystem.volumePercent > 33
-                                          && NuraSystem.volumePercent <= 66) ? 1 : 0
+                                opacity: (!VixenSystem.muted && VixenSystem.volumePercent > 33
+                                          && VixenSystem.volumePercent <= 66) ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
@@ -1039,7 +1039,7 @@ WaylandCompositor {
                                 sourceSize.height: 30
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                opacity: (!NuraSystem.muted && NuraSystem.volumePercent > 66) ? 1 : 0
+                                opacity: (!VixenSystem.muted && VixenSystem.volumePercent > 66) ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                         }
@@ -1047,8 +1047,8 @@ WaylandCompositor {
                         Text {
                             height: 30
                             verticalAlignment: Text.AlignVCenter
-                            text: NuraSystem.volumePercent.toString()
-                            color: NuraSystem.muted ? root.textMutedColor : root.textSecondaryColor
+                            text: VixenSystem.volumePercent.toString()
+                            color: VixenSystem.muted ? root.textMutedColor : root.textSecondaryColor
                             font.pixelSize: 29
                             Behavior on color { ColorAnimation { duration: 150 } }
                         }
@@ -1088,7 +1088,7 @@ WaylandCompositor {
                             sourceSize.height: 30
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            opacity: NuraSystem.wifiEnabled ? 1 : 0
+                            opacity: VixenSystem.wifiEnabled ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
@@ -1100,7 +1100,7 @@ WaylandCompositor {
                             sourceSize.height: 30
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            opacity: NuraSystem.wifiEnabled ? 0 : 1
+                            opacity: VixenSystem.wifiEnabled ? 0 : 1
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                     }
@@ -1118,7 +1118,7 @@ WaylandCompositor {
                             sourceSize.height: 30
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            opacity: NuraSystem.bluetoothEnabled ? 1 : 0
+                            opacity: VixenSystem.bluetoothEnabled ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
@@ -1130,7 +1130,7 @@ WaylandCompositor {
                             sourceSize.height: 30
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            opacity: NuraSystem.bluetoothEnabled ? 0 : 1
+                            opacity: VixenSystem.bluetoothEnabled ? 0 : 1
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                     }
@@ -1139,7 +1139,7 @@ WaylandCompositor {
                         id: batteryIcon
                         width: 56
                         height: 30
-                        readonly property int pct: Math.max(0, Math.min(100, NuraSystem.batteryPercent))
+                        readonly property int pct: Math.max(0, Math.min(100, VixenSystem.batteryPercent))
                         readonly property color fg: (pct >= 0 && pct <= 15) ? "#ff6b6b" : root.textSecondaryColor
 
                         Rectangle {
@@ -1180,8 +1180,8 @@ WaylandCompositor {
                             anchors.horizontalCenter: batteryBody.horizontalCenter
                             anchors.verticalCenter: batteryBody.verticalCenter
                             anchors.verticalCenterOffset: 1
-                            text: NuraSystem.batteryPercent >= 0
-                                  ? NuraSystem.batteryPercent.toString() : "--"
+                            text: VixenSystem.batteryPercent >= 0
+                                  ? VixenSystem.batteryPercent.toString() : "--"
                             color: batteryIcon.fg
                             font.pixelSize: 18
                         }
@@ -1273,14 +1273,14 @@ WaylandCompositor {
 
                     Repeater {
                         // Tile commands keep the device path form; launchApp()
-                        // resolves the /opt/nura-qt/ prefix to NuraSystem.dataDir.
+                        // resolves the /opt/vixen-qt/ prefix to VixenSystem.dataDir.
                         model: ListModel {
-                            ListElement { title: "Music"; icon: "app-music"; appId: "music"; command: "/opt/nura-qt/apps/nura-music" }
-                            ListElement { title: "Files"; icon: "app-files"; appId: "files"; command: "/opt/nura-qt/apps/nura-files" }
-                            ListElement { title: "Browser"; icon: "app-browser"; appId: "browser"; command: "/opt/nura-qt/apps/nura-browser" }
-                            ListElement { title: "Notes"; icon: "app-notes"; appId: "notes"; command: "/opt/nura-qt/apps/nura-notes" }
-                            ListElement { title: "Settings"; icon: "app-settings"; appId: "settings"; command: "/opt/nura-qt/apps/nura-settings" }
-                            ListElement { title: "Terminal"; icon: "app-terminal"; appId: "terminal"; command: "/opt/nura-qt/apps/nura-terminal" }
+                            ListElement { title: "Music"; icon: "app-music"; appId: "music"; command: "/opt/vixen-qt/apps/vixen-music" }
+                            ListElement { title: "Files"; icon: "app-files"; appId: "files"; command: "/opt/vixen-qt/apps/vixen-files" }
+                            ListElement { title: "Browser"; icon: "app-browser"; appId: "browser"; command: "/opt/vixen-qt/apps/vixen-browser" }
+                            ListElement { title: "Notes"; icon: "app-notes"; appId: "notes"; command: "/opt/vixen-qt/apps/vixen-notes" }
+                            ListElement { title: "Settings"; icon: "app-settings"; appId: "settings"; command: "/opt/vixen-qt/apps/vixen-settings" }
+                            ListElement { title: "Terminal"; icon: "app-terminal"; appId: "terminal"; command: "/opt/vixen-qt/apps/vixen-terminal" }
                         }
 
                         Item {
@@ -1310,7 +1310,7 @@ WaylandCompositor {
                                 anchors.right: rowChevron.left
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !(appId === "music" && NuraSystem.nowPlayingVisible)
+                                visible: !(appId === "music" && VixenSystem.nowPlayingVisible)
                                 text: title
                                 color: root.textPrimaryColor
                                 font.pixelSize: 33
@@ -1325,7 +1325,7 @@ WaylandCompositor {
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 height: 64
-                                visible: appId === "music" && home.visible && NuraSystem.nowPlayingVisible
+                                visible: appId === "music" && home.visible && VixenSystem.nowPlayingVisible
                             }
 
                             Text {
@@ -1513,7 +1513,7 @@ WaylandCompositor {
             }
 
             // Left-edge interactive back swipe.
-            // If the app can handle back internally (universal org.nura.App
+            // If the app can handle back internally (universal org.vixen.App
             // override), the home screen is never revealed; the gesture only
             // triggers the app's back action. Otherwise it slides the app out
             // to the home screen.
@@ -1552,7 +1552,7 @@ WaylandCompositor {
                     backInternalOpacityAnim.stop()
                     root.backInternalDragX = 0
                     root.internalBackOpacity = 1
-                    var mode = NuraSystem.appBackMode()
+                    var mode = VixenSystem.appBackMode()
                     root.backInternal = (mode === 1)
                     root.backIgnored = (mode === 2)
                     root.backDragX = 0
@@ -1587,8 +1587,8 @@ WaylandCompositor {
                         internalDx = dx
                         var progress = Math.max(0, Math.min(1, dx / root.width))
                         root.backInternalDragX = progress * 260
-                        var fade = Math.min(1, internalDx / NuraMotion.contextBackFadeMaxDistance)
-                        root.internalBackOpacity = 1.0 - (1.0 - NuraMotion.contextBackFadeMinOpacity) * fade
+                        var fade = Math.min(1, internalDx / VixenMotion.contextBackFadeMaxDistance)
+                        root.internalBackOpacity = 1.0 - (1.0 - VixenMotion.contextBackFadeMinOpacity) * fade
                     } else {
                         root.backDragX = dx
                     }
@@ -1623,7 +1623,7 @@ WaylandCompositor {
                     var peak = Math.max(dx, peakDx)
                     var triggered = peak > root.width * 0.18 || (velocity > 0.35 && peak > 40)
                     if (root.backInternal) {
-                        if (triggered && !NuraSystem.appGoBack())
+                        if (triggered && !VixenSystem.appGoBack())
                             root.goHome(true)
                         backInternalAnim.to = 0
                         backInternalAnim.restart()
@@ -1867,7 +1867,7 @@ WaylandCompositor {
                                     anchors.top: parent.top
                                     anchors.topMargin: 20
                                     source: root.themedIcon("wifi-" +
-                                                    (NuraSystem.wifiEnabled ? "on" : "off") + ".svg")
+                                                    (VixenSystem.wifiEnabled ? "on" : "off") + ".svg")
                                     sourceSize.width: 60
                                     sourceSize.height: 46
                                     fillMode: Image.PreserveAspectFit
@@ -1878,13 +1878,13 @@ WaylandCompositor {
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 16
                                     text: "WiFi"
-                                    color: NuraSystem.wifiEnabled ? root.accentColor : root.textMutedColor
+                                    color: VixenSystem.wifiEnabled ? root.accentColor : root.textMutedColor
                                     font.pixelSize: 22
                                 }
                                 MouseArea {
                                     id: qsWifiMouse
                                     anchors.fill: parent
-                                    onClicked: NuraSystem.toggleWifi()
+                                    onClicked: VixenSystem.toggleWifi()
                                 }
                             }
 
@@ -1902,7 +1902,7 @@ WaylandCompositor {
                                     anchors.top: parent.top
                                     anchors.topMargin: 20
                                     source: root.themedIcon("bluetooth-" +
-                                                    (NuraSystem.bluetoothEnabled ? "on" : "off") + ".svg")
+                                                    (VixenSystem.bluetoothEnabled ? "on" : "off") + ".svg")
                                     sourceSize.width: 36
                                     sourceSize.height: 46
                                     fillMode: Image.PreserveAspectFit
@@ -1913,13 +1913,13 @@ WaylandCompositor {
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 16
                                     text: "Bluetooth"
-                                    color: NuraSystem.bluetoothEnabled ? root.accentColor : root.textMutedColor
+                                    color: VixenSystem.bluetoothEnabled ? root.accentColor : root.textMutedColor
                                     font.pixelSize: 22
                                 }
                                 MouseArea {
                                     id: qsBluetoothMouse
                                     anchors.fill: parent
-                                    onClicked: NuraSystem.toggleBluetooth()
+                                    onClicked: VixenSystem.toggleBluetooth()
                                 }
                             }
 
@@ -1929,7 +1929,7 @@ WaylandCompositor {
                                 height: 132
                                 opacity: qsVolumeMouse.pressed ? 0.6 : 1.0
                                 Behavior on opacity { NumberAnimation { duration: 90 } }
-                                readonly property int vol: NuraSystem.volumePercent
+                                readonly property int vol: VixenSystem.volumePercent
 
                                 Image {
                                     width: 60
@@ -1937,9 +1937,9 @@ WaylandCompositor {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.top: parent.top
                                     anchors.topMargin: 20
-                                    opacity: NuraSystem.muted ? 0.55 : 1.0
+                                    opacity: VixenSystem.muted ? 0.55 : 1.0
                                     source: {
-                                        if (NuraSystem.muted || qsVolumeToggle.vol <= 0)
+                                        if (VixenSystem.muted || qsVolumeToggle.vol <= 0)
                                             return root.themedIcon("volume-mute.svg")
                                         if (qsVolumeToggle.vol <= 33)
                                             return root.themedIcon("volume-low.svg")
@@ -1956,14 +1956,14 @@ WaylandCompositor {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 16
-                                    text: NuraSystem.muted ? "Muted" : "Volume"
-                                    color: NuraSystem.muted ? root.textMutedColor : root.accentColor
+                                    text: VixenSystem.muted ? "Muted" : "Volume"
+                                    color: VixenSystem.muted ? root.textMutedColor : root.accentColor
                                     font.pixelSize: 22
                                 }
                                 MouseArea {
                                     id: qsVolumeMouse
                                     anchors.fill: parent
-                                    onClicked: NuraSystem.toggleMute()
+                                    onClicked: VixenSystem.toggleMute()
                                 }
                             }
 
@@ -2012,7 +2012,7 @@ WaylandCompositor {
                         anchors.verticalCenter: qsClock.verticalCenter
                         anchors.verticalCenterOffset: -4
 
-                        readonly property int pct: Math.max(0, Math.min(100, NuraSystem.batteryPercent))
+                        readonly property int pct: Math.max(0, Math.min(100, VixenSystem.batteryPercent))
                         readonly property color fg: (pct >= 0 && pct <= 15) ? "#ff6b6b" : root.textSecondaryColor
 
                         Rectangle {
@@ -2058,7 +2058,7 @@ WaylandCompositor {
                             sourceSize.height: 32
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            visible: NuraSystem.batteryStatus.toLowerCase() === "charging"
+                            visible: VixenSystem.batteryStatus.toLowerCase() === "charging"
                         }
 
                     }
@@ -2075,8 +2075,8 @@ WaylandCompositor {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.topMargin: 9
-                            text: NuraSystem.batteryPercent >= 0
-                                  ? NuraSystem.batteryPercent + "%" : "--%"
+                            text: VixenSystem.batteryPercent >= 0
+                                  ? VixenSystem.batteryPercent + "%" : "--%"
                             color: qsBattery.fg
                             font.pixelSize: 36
                         }
@@ -2088,7 +2088,7 @@ WaylandCompositor {
                             spacing: 8
 
                             Text {
-                                text: NuraSystem.powerSource
+                                text: VixenSystem.powerSource
                                 color: root.textMutedColor
                                 font.pixelSize: 22
                             }
@@ -2100,8 +2100,8 @@ WaylandCompositor {
                             }
 
                             Text {
-                                text: root.chargeStatusText(NuraSystem.batteryPercent, NuraSystem.batteryStatus)
-                                color: root.chargeStatusLow(NuraSystem.batteryPercent, NuraSystem.batteryStatus)
+                                text: root.chargeStatusText(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
+                                color: root.chargeStatusLow(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
                                        ? "#ff6b6b" : root.textSecondaryColor
                                 font.pixelSize: 22
                             }
@@ -2141,10 +2141,10 @@ WaylandCompositor {
                             from: 5
                             to: 100
                             stepSize: 1
-                            value: NuraSystem.brightnessPercent
+                            value: VixenSystem.brightnessPercent
                             onMoved: {
                                 if (pressed)
-                                    NuraSystem.setBrightness(Math.round(value))
+                                    VixenSystem.setBrightness(Math.round(value))
                             }
 
                             background: Rectangle {
@@ -2202,7 +2202,7 @@ WaylandCompositor {
                 id: lockScreen
                 z: 150
                 anchors.fill: parent
-                visible: root.locked && (NuraSystem.screenOn || lockSleepHideTimer.running)
+                visible: root.locked && (VixenSystem.screenOn || lockSleepHideTimer.running)
                 color: root.backgroundColor
                 transform: Translate { y: -root.lockDragY }
 
@@ -2259,7 +2259,7 @@ WaylandCompositor {
                 // ticker geometry and animation exactly.
                 Item {
                     id: lockNowPlaying
-                    visible: NuraSystem.nowPlayingVisible
+                    visible: VixenSystem.nowPlayingVisible
                     anchors.top: lockHeader.bottom
                     anchors.topMargin: 42
                     anchors.left: parent.left
@@ -2355,7 +2355,7 @@ WaylandCompositor {
                                 width: 18
                                 height: 28
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: NuraSystem.powerSource === "USB" || NuraSystem.powerSource === "AC"
+                                visible: VixenSystem.powerSource === "USB" || VixenSystem.powerSource === "AC"
                                 source: root.themedIcon("bolt.svg")
                                 sourceSize.width: 18
                                 sourceSize.height: 28
@@ -2364,8 +2364,8 @@ WaylandCompositor {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: NuraSystem.batteryPercent + "%  ·  " +
-                                      root.chargeStatusText(NuraSystem.batteryPercent, NuraSystem.batteryStatus)
+                                text: VixenSystem.batteryPercent + "%  ·  " +
+                                      root.chargeStatusText(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
                                 color: root.textMutedColor
                                 font.pixelSize: 24
                             }
@@ -2376,7 +2376,7 @@ WaylandCompositor {
                 MouseArea {
                     id: lockSwipeArea
                     anchors.fill: parent
-                    enabled: NuraSystem.screenOn && !root.powerMenuOpen
+                    enabled: VixenSystem.screenOn && !root.powerMenuOpen
                     preventStealing: true
                     property bool swipeArmed: false
                     property real startY: 0
@@ -2504,7 +2504,7 @@ WaylandCompositor {
                                 anchors.fill: parent
                                 onClicked: {
                                     root.powerMenuOpen = false
-                                    NuraSystem.reboot()
+                                    VixenSystem.reboot()
                                 }
                             }
                         }
@@ -2529,7 +2529,7 @@ WaylandCompositor {
                                 anchors.fill: parent
                                 onClicked: {
                                     root.powerMenuOpen = false
-                                    NuraSystem.powerOff()
+                                    VixenSystem.powerOff()
                                 }
                             }
                         }
@@ -2634,13 +2634,13 @@ WaylandCompositor {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 46
                     height: 36
-                    opacity: NuraSystem.muted ? 0.55 : 1.0
+                    opacity: VixenSystem.muted ? 0.55 : 1.0
                     source: {
-                        if (NuraSystem.muted || NuraSystem.volumePercent <= 0)
+                        if (VixenSystem.muted || VixenSystem.volumePercent <= 0)
                             return root.themedIcon("volume-mute.svg")
-                        if (NuraSystem.volumePercent <= 33)
+                        if (VixenSystem.volumePercent <= 33)
                             return root.themedIcon("volume-low.svg")
-                        if (NuraSystem.volumePercent <= 66)
+                        if (VixenSystem.volumePercent <= 66)
                             return root.themedIcon("volume-medium.svg")
                         return root.themedIcon("speaker.svg")
                     }
@@ -2654,8 +2654,8 @@ WaylandCompositor {
                     x: 90
                     anchors.top: parent.top
                     anchors.topMargin: 20
-                    text: NuraSystem.muted ? "Muted" : "Volume"
-                    color: NuraSystem.muted ? root.textMutedColor : root.textSecondaryColor
+                    text: VixenSystem.muted ? "Muted" : "Volume"
+                    color: VixenSystem.muted ? root.textMutedColor : root.textSecondaryColor
                     font.pixelSize: 22
                 }
 
@@ -2664,8 +2664,8 @@ WaylandCompositor {
                     anchors.right: parent.right
                     anchors.rightMargin: 24
                     anchors.verticalCenter: parent.verticalCenter
-                    text: NuraSystem.volumePercent.toString()
-                    color: NuraSystem.muted ? root.textMutedColor : root.textSecondaryColor
+                    text: VixenSystem.volumePercent.toString()
+                    color: VixenSystem.muted ? root.textMutedColor : root.textSecondaryColor
                     font.pixelSize: 32
                 }
 
@@ -2681,10 +2681,10 @@ WaylandCompositor {
                     color: root.borderStrongColor
 
                     Rectangle {
-                        width: parent.width * NuraSystem.volumePercent / 100
+                        width: parent.width * VixenSystem.volumePercent / 100
                         height: parent.height
                         radius: 4
-                        color: NuraSystem.muted ? root.textMutedColor : root.accentColor
+                        color: VixenSystem.muted ? root.textMutedColor : root.accentColor
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
                 }
@@ -2719,7 +2719,7 @@ WaylandCompositor {
 
             // Boot splash overlay (shown unless persistent boot logs are enabled).
             // Pre-rendered per theme/accent so the early raw splash and QML
-            // overlay match; Powered by Nura + loader dots animate over it.
+            // overlay match; Powered by Vixen + loader dots animate over it.
             Rectangle {
                 id: bootSplash
                 z: 500
@@ -2744,7 +2744,7 @@ WaylandCompositor {
                     id: bootSplashText
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 684
-                    text: "Powered by Nura"
+                    text: "Powered by Vixen"
                     color: root.isLight ? "#3c3c3c" : "#f4eaea"
                     font.pixelSize: 25
                     font.weight: Font.Light
@@ -2819,5 +2819,5 @@ WaylandCompositor {
     TextInputManagerV3 {}
     QtTextInputMethodManager {}
 
-    Component.onCompleted: console.log("Nura compositor started on socket", socketName)
+    Component.onCompleted: console.log("Vixen compositor started on socket", socketName)
 }

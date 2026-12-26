@@ -7,22 +7,22 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
-#include "nura-paths.h"
+#include "vixen-paths.h"
 
 #include "filesbackend.h"
 
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("nura-files"));
-    app.setOrganizationName(QStringLiteral("Nura"));
+    app.setApplicationName(QStringLiteral("vixen-files"));
+    app.setOrganizationName(QStringLiteral("Vixen"));
 
     FilesBackend files;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Files"), &files);
 
     const QString qmlPath = qEnvironmentVariable(
-        "NURA_FILES_QML", NuraPaths::dataPath(QStringLiteral("apps/files.qml")));
+        "VIXEN_FILES_QML", VixenPaths::dataPath(QStringLiteral("apps/files.qml")));
     engine.load(QUrl::fromLocalFile(qmlPath));
     if (engine.rootObjects().isEmpty())
         return 1;

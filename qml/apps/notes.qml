@@ -2,8 +2,8 @@
 /*
  * Notes app UI — single persistent note.
  *
- * Follows the shared Nura palette/accent live and saves every edit to
- * /root/.config/Nura/notes.txt via NotesBackend.
+ * Follows the shared Vixen palette/accent live and saves every edit to
+ * /root/.config/Vixen/notes.txt via NotesBackend.
  */
 import QtQuick
 import QtQuick.Window

@@ -6,9 +6,9 @@ import QtQuick.VirtualKeyboard
 import QtQuick.VirtualKeyboard.Styles
 
 /*
- * Nura/Vixen theme adaptation of the Qt Virtual Keyboard style.
- * When the shell context property NuraSystem is present, palette colors and
- * the light-theme dark-icon prefix follow NuraSystem theme/accent values and
+ * Vixen/Vixen theme adaptation of the Qt Virtual Keyboard style.
+ * When the shell context property VixenSystem is present, palette colors and
+ * the light-theme dark-icon prefix follow VixenSystem theme/accent values and
  * the resolved shell data directory; otherwise the stock Builtin style is
  * used. The original Qt Company license header above is retained.
  */
@@ -20,41 +20,41 @@ KeyboardStyle {
     readonly property real keyBackgroundMargin: 4
     readonly property real keyContentMargin: 12
     readonly property real keyIconScale: 0.32
-    readonly property bool nuraTheme: typeof NuraSystem !== "undefined"
+    readonly property bool vixenTheme: typeof VixenSystem !== "undefined"
     readonly property string defaultResourcePrefix: "qrc:/qt-project.org/imports/QtQuick/VirtualKeyboard/Styles/Builtin/default/"
-    readonly property string darkIconPrefix: (typeof NuraSystem !== "undefined"
-                                                  ? NuraSystem.dataDirUrl
-                                                  : "file:///opt/nura-qt")
-                                             + "/qml/QtQuick/VirtualKeyboard/Styles/nura/"
-    readonly property string resourcePrefix: (nuraTheme && NuraSystem.isLight)
+    readonly property string darkIconPrefix: (typeof VixenSystem !== "undefined"
+                                                  ? VixenSystem.dataDirUrl
+                                                  : "file:///opt/vixen-qt")
+                                             + "/qml/QtQuick/VirtualKeyboard/Styles/vixen/"
+    readonly property string resourcePrefix: (vixenTheme && VixenSystem.isLight)
                                                   ? darkIconPrefix : defaultResourcePrefix
     readonly property string whiteResourcePrefix: defaultResourcePrefix
 
     readonly property string inputLocale: InputContext.locale
-    property color primaryColor: nuraTheme ? NuraSystem.surfaceAltColor : "#263238"
-    property color primaryLightColor: nuraTheme ? NuraSystem.surfaceSelectedColor : "#4f5b62"
-    property color primaryDarkColor: nuraTheme ? NuraSystem.surfaceLowColor : "#000a12"
-    property color textOnPrimaryColor: nuraTheme ? NuraSystem.textPrimaryColor : "#ffffff"
-    property color secondaryColor: nuraTheme ? NuraSystem.accentColor : "#01579b"
-    property color secondaryLightColor: nuraTheme ? NuraSystem.borderHighlightColor : "#4f83cc"
-    property color secondaryDarkColor: nuraTheme ? NuraSystem.borderStrongColor : "#002f6c"
-    property color textOnSecondaryColor: nuraTheme ? NuraSystem.knobColor : "#ffffff"
+    property color primaryColor: vixenTheme ? VixenSystem.surfaceAltColor : "#263238"
+    property color primaryLightColor: vixenTheme ? VixenSystem.surfaceSelectedColor : "#4f5b62"
+    property color primaryDarkColor: vixenTheme ? VixenSystem.surfaceLowColor : "#000a12"
+    property color textOnPrimaryColor: vixenTheme ? VixenSystem.textPrimaryColor : "#ffffff"
+    property color secondaryColor: vixenTheme ? VixenSystem.accentColor : "#01579b"
+    property color secondaryLightColor: vixenTheme ? VixenSystem.borderHighlightColor : "#4f83cc"
+    property color secondaryDarkColor: vixenTheme ? VixenSystem.borderStrongColor : "#002f6c"
+    property color textOnSecondaryColor: vixenTheme ? VixenSystem.knobColor : "#ffffff"
 
-    property color keyboardBackgroundColor: nuraTheme ? NuraSystem.surfaceAltColor : primaryColor
-    property color normalKeyBackgroundColor: nuraTheme ? NuraSystem.surfaceLowColor : primaryDarkColor
-    property color highlightedKeyBackgroundColor: nuraTheme ? NuraSystem.surfaceSelectedColor : primaryLightColor
-    property color capsLockKeyAccentColor: nuraTheme ? NuraSystem.accentColor : secondaryColor
-    property color modeKeyAccentColor: nuraTheme ? NuraSystem.accentColor : textOnPrimaryColor
-    property color keyTextColor: nuraTheme ? NuraSystem.textPrimaryColor : textOnPrimaryColor
-    property color keySmallTextColor: nuraTheme ? NuraSystem.textSecondaryColor : textOnPrimaryColor
-    property color popupBackgroundColor: nuraTheme ? NuraSystem.surfaceColor : secondaryColor
-    property color popupBorderColor: nuraTheme ? NuraSystem.accentColor : secondaryLightColor
-    property color popupTextColor: nuraTheme ? NuraSystem.textPrimaryColor : textOnSecondaryColor
-    property color popupHighlightColor: nuraTheme ? NuraSystem.surfaceSelectedColor : secondaryLightColor
-    property color selectionListTextColor: nuraTheme ? NuraSystem.textPrimaryColor : textOnPrimaryColor
-    property color selectionListSeparatorColor: nuraTheme ? NuraSystem.borderColor : primaryLightColor
-    property color selectionListBackgroundColor: nuraTheme ? NuraSystem.surfaceColor : primaryColor
-    property color navigationHighlightColor: nuraTheme ? NuraSystem.accentColor : "yellow"
+    property color keyboardBackgroundColor: vixenTheme ? VixenSystem.surfaceAltColor : primaryColor
+    property color normalKeyBackgroundColor: vixenTheme ? VixenSystem.surfaceLowColor : primaryDarkColor
+    property color highlightedKeyBackgroundColor: vixenTheme ? VixenSystem.surfaceSelectedColor : primaryLightColor
+    property color capsLockKeyAccentColor: vixenTheme ? VixenSystem.accentColor : secondaryColor
+    property color modeKeyAccentColor: vixenTheme ? VixenSystem.accentColor : textOnPrimaryColor
+    property color keyTextColor: vixenTheme ? VixenSystem.textPrimaryColor : textOnPrimaryColor
+    property color keySmallTextColor: vixenTheme ? VixenSystem.textSecondaryColor : textOnPrimaryColor
+    property color popupBackgroundColor: vixenTheme ? VixenSystem.surfaceColor : secondaryColor
+    property color popupBorderColor: vixenTheme ? VixenSystem.accentColor : secondaryLightColor
+    property color popupTextColor: vixenTheme ? VixenSystem.textPrimaryColor : textOnSecondaryColor
+    property color popupHighlightColor: vixenTheme ? VixenSystem.surfaceSelectedColor : secondaryLightColor
+    property color selectionListTextColor: vixenTheme ? VixenSystem.textPrimaryColor : textOnPrimaryColor
+    property color selectionListSeparatorColor: vixenTheme ? VixenSystem.borderColor : primaryLightColor
+    property color selectionListBackgroundColor: vixenTheme ? VixenSystem.surfaceColor : primaryColor
+    property color navigationHighlightColor: vixenTheme ? VixenSystem.accentColor : "yellow"
 
     property real inputLocaleIndicatorOpacity: 1.0
     property Timer inputLocaleIndicatorHighlightTimer: Timer {

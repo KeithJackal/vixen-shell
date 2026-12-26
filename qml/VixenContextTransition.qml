@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
-import "NuraMotion.js" as NuraMotion
+import "VixenMotion.js" as VixenMotion
 
 /*
  * Shared forward context-menu transition overlay.
@@ -91,15 +91,15 @@ Item {
             property: "pageOffset"
             from: root.width
             to: 0
-            duration: NuraMotion.contextForwardDuration
+            duration: VixenMotion.contextForwardDuration
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
             target: oldPage
             property: "opacity"
             from: 1
-            to: NuraMotion.contextPreviousFadeOpacity
-            duration: NuraMotion.contextPreviousFadeDuration
+            to: VixenMotion.contextPreviousFadeOpacity
+            duration: VixenMotion.contextPreviousFadeDuration
             easing.type: Easing.OutCubic
         }
         onFinished: {

@@ -10,46 +10,46 @@ toolchain `aarch64-alpine-linux-musl-g++`) contains:
 - `/build/qtinclude`, `/build/qtlibs` — Qt 6.12.1 headers/libs
 - `/build/gstroot`, `/build/gstlibs` — GStreamer 1.28.10 + glib 2.90.2 + TagLib 2.2.1 + zlib
 - `/build/tagroot` — TagLib headers
-- `/build/nura-shell`, `/build/nura-music`, `/build/nura-files`, `/build/nura-settings`, `/build/nura-terminal` — app build directories
-  (each has a copy of shared `nura-theme.h`; source copy in `/opt/nura-qt/src/` and per-app src dirs)
+- `/build/vixen-shell`, `/build/vixen-music`, `/build/vixen-files`, `/build/vixen-settings`, `/build/vixen-terminal` — app build directories
+  (each has a copy of shared `vixen-theme.h`; source copy in `/opt/vixen-qt/src/` and per-app src dirs)
 - `/build/android-headers`, `/build/stage`, `/build/wayland-pc*`, cross sysroot
   `/usr/aarch64-alpine-linux-musl/usr/{include,lib}` (Wayland headers/libs/pc added)
 
 `mali/` and `qt/build-env.tar.zst` in snapshots preserve this environment.
 
-## Shell (`nura-shell`)
+## Shell (`vixen-shell`)
 
-Source: `/opt/nura-qt/src/{main.cpp,nurasystem.h,nurasystem.cpp,moc_nurasystem.cpp}`
-(host source copy in `/tmp/opencode/nura-shell`). Generate moc on device:
+Source: `/opt/vixen-qt/src/{main.cpp,vixensystem.h,vixensystem.cpp,moc_vixensystem.cpp}`
+(host source copy in `/tmp/opencode/vixen-shell`). Generate moc on device:
 
 ```sh
-/usr/lib/qt6/libexec/moc nurasystem.h -o moc_nurasystem.cpp
+/usr/lib/qt6/libexec/moc vixensystem.h -o moc_vixensystem.cpp
 ```
 
 Build in container:
 
 ```sh
-cd /build/nura-shell
+cd /build/vixen-shell
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   -I/build/qtinclude/qt6 -I/build/qtinclude/qt6/QtCore \
   -I/build/qtinclude/qt6/QtGui -I/build/qtinclude/qt6/QtQml \
   -I/build/qtinclude/qt6/QtQuick -I/build/qtinclude/qt6/QtDBus \
-  main.cpp nurasystem.cpp moc_nurasystem.cpp \
+  main.cpp vixensystem.cpp moc_vixensystem.cpp \
   -L/build/qtlibs -Wl,-rpath-link,/build/qtlibs -Wl,--allow-shlib-undefined \
-  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o nura-shell
+  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o vixen-shell
 ```
 
-Deploy binary to `/opt/nura-qt/nura-shell`; `shell.qml` to
-`/opt/nura-qt/shell.qml` and `/opt/nura-qt/src/`. Restart shell with
-`kill -9 $(pgrep -x nura-shell)` (session loop restarts it). Comment/source-only
-changes need no rebuild, but deploying source to `/opt/nura-qt/src` keeps
+Deploy binary to `/opt/vixen-qt/vixen-shell`; `shell.qml` to
+`/opt/vixen-qt/shell.qml` and `/opt/vixen-qt/src/`. Restart shell with
+`kill -9 $(pgrep -x vixen-shell)` (session loop restarts it). Comment/source-only
+changes need no rebuild, but deploying source to `/opt/vixen-qt/src` keeps
 device source in sync.
 
-## Music (`nura-music`)
+## Music (`vixen-music`)
 
-Source: `/opt/nura-qt/src/music/{main.cpp,musicbackend.h,musicbackend.cpp,moc_musicbackend.cpp}`;
-QML `/opt/nura-qt/apps/music.qml`. Generate moc on device with `/usr/lib/qt6/libexec/moc`.
-Build command (in `/build/nura-music`):
+Source: `/opt/vixen-qt/src/music/{main.cpp,musicbackend.h,musicbackend.cpp,moc_musicbackend.cpp}`;
+QML `/opt/vixen-qt/apps/music.qml`. Generate moc on device with `/usr/lib/qt6/libexec/moc`.
+Build command (in `/build/vixen-music`):
 
 ```sh
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
@@ -64,21 +64,21 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   -L/build/qtlibs -L/build/gstlibs \
   -Wl,-rpath-link,/build/qtlibs:/build/gstlibs -Wl,--allow-shlib-undefined \
   -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core \
-  -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -ltag -lz -o nura-music
+  -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -ltag -lz -o vixen-music
 ```
 
-Deploy binary `/opt/nura-qt/apps/nura-music`, QML `/opt/nura-qt/apps/music.qml`,
-sources to `/opt/nura-qt/src/music/`. Reopen Music from tile after deploy.
-Music also accepts `--folder <path>` and D-Bus `org.nura.App.music`
+Deploy binary `/opt/vixen-qt/apps/vixen-music`, QML `/opt/vixen-qt/apps/music.qml`,
+sources to `/opt/vixen-qt/src/music/`. Reopen Music from tile after deploy.
+Music also accepts `--folder <path>` and D-Bus `org.vixen.App.music`
 `PlayFolder(s path)` for the Files "Music" action (used with the shell
-`org.nura.Shell` `PlayMusicFolder` service).
+`org.vixen.Shell` `PlayMusicFolder` service).
 
-## Files (`nura-files`)
+## Files (`vixen-files`)
 
-Source: `/opt/nura-qt/src/files/{main.cpp,filesbackend.h,filesbackend.cpp,moc_filesbackend.cpp}`;
-QML `/opt/nura-qt/apps/files.qml`. Generate moc with `/usr/lib/qt6/moc` (host
+Source: `/opt/vixen-qt/src/files/{main.cpp,filesbackend.h,filesbackend.cpp,moc_filesbackend.cpp}`;
+QML `/opt/vixen-qt/apps/files.qml`. Generate moc with `/usr/lib/qt6/moc` (host
 Qt 6.12.1 matches device Qt and outputs the same MOC revision 69) or
-`/usr/lib/qt6/libexec/moc` on device. Build command (in `/build/nura-files`):
+`/usr/lib/qt6/libexec/moc` on device. Build command (in `/build/vixen-files`):
 
 ```sh
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
@@ -88,18 +88,18 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   main.cpp filesbackend.cpp moc_filesbackend.cpp \
   -L/build/qtlibs -Wl,-rpath-link,/build/qtlibs:/build/gstlibs \
   -Wl,--allow-shlib-undefined \
-  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o nura-files
+  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o vixen-files
 ```
 
-Deploy binary `/opt/nura-qt/apps/nura-files`, QML `/opt/nura-qt/apps/files.qml`,
-sources to `/opt/nura-qt/src/files/`. The shell tile already points to
-`/opt/nura-qt/apps/nura-files`; reopening from Home picks it up.
+Deploy binary `/opt/vixen-qt/apps/vixen-files`, QML `/opt/vixen-qt/apps/files.qml`,
+sources to `/opt/vixen-qt/src/files/`. The shell tile already points to
+`/opt/vixen-qt/apps/vixen-files`; reopening from Home picks it up.
 
-## Settings (`nura-settings`)
+## Settings (`vixen-settings`)
 
-Source: `/opt/nura-qt/src/settings/{main.cpp,settingsbackend.h,settingsbackend.cpp,moc_settingsbackend.cpp,shell-identity.h}`;
-QML `/opt/nura-qt/apps/settings.qml`. Generate moc with `/usr/lib/qt6/moc` or
-on-device `/usr/lib/qt6/libexec/moc`. Build command (in `/build/nura-settings`):
+Source: `/opt/vixen-qt/src/settings/{main.cpp,settingsbackend.h,settingsbackend.cpp,moc_settingsbackend.cpp,shell-identity.h}`;
+QML `/opt/vixen-qt/apps/settings.qml`. Generate moc with `/usr/lib/qt6/moc` or
+on-device `/usr/lib/qt6/libexec/moc`. Build command (in `/build/vixen-settings`):
 
 ```sh
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
@@ -109,32 +109,32 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   main.cpp settingsbackend.cpp moc_settingsbackend.cpp \
   -L/build/qtlibs -Wl,-rpath-link,/build/qtlibs:/build/gstlibs \
   -Wl,--allow-shlib-undefined \
-  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o nura-settings
+  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o vixen-settings
 ```
 
-Deploy binary `/opt/nura-qt/apps/nura-settings`, QML
-`/opt/nura-qt/apps/settings.qml`, sources to `/opt/nura-qt/src/settings/`.
-`shell-identity.h` (copy in `/opt/nura-qt/src/` and per-app source dirs)
+Deploy binary `/opt/vixen-qt/apps/vixen-settings`, QML
+`/opt/vixen-qt/apps/settings.qml`, sources to `/opt/vixen-qt/src/settings/`.
+`shell-identity.h` (copy in `/opt/vixen-qt/src/` and per-app source dirs)
 defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.4.0"`; bump the
 version when changing the shell and redeploy both shell/Settings copies. The
-Debug submenu backend also registers `org.nura.App.settings` on the session
+Debug submenu backend also registers `org.vixen.App.settings` on the session
 bus (via `SettingsControlObject` in `settingsbackend.cpp`), so the existing
 build command/link line (Qt6DBus) is unchanged. Shell changes for Debug/now-
-playing require the normal `nura-shell` rebuild/deploy above.
-Runtime debug helper: source `/opt/nura-qt/src/debug/nura-debugctl` (host
-working copy `/tmp/opencode/debugsettings/nura-debugctl`), deploy executable
-to `/usr/local/sbin/nura-debugctl` (plain POSIX shell, no build step). It is
+playing require the normal `vixen-shell` rebuild/deploy above.
+Runtime debug helper: source `/opt/vixen-qt/src/debug/vixen-debugctl` (host
+working copy `/tmp/opencode/debugsettings/vixen-debugctl`), deploy executable
+to `/usr/local/sbin/vixen-debugctl` (plain POSIX shell, no build step). It is
 used by Settings → Debug tools; see `SESSION.md`.
-Shell tile points to `/opt/nura-qt/apps/nura-settings`. Theme accent icon
+Shell tile points to `/opt/vixen-qt/apps/vixen-settings`. Theme accent icon
 variants `shuffle-active-*.svg`, `loop-active-*.svg`, `loop-one-active-*.svg`
-for orange/blue/green/violet/pink/red live in `/opt/nura-qt/icons/`.
+for orange/blue/green/violet/pink/red live in `/opt/vixen-qt/icons/`.
 
-## Terminal (`nura-terminal`)
+## Terminal (`vixen-terminal`)
 
-Source: `/opt/nura-qt/src/terminal/{main.cpp,terminalbackend.h,terminalbackend.cpp,terminalview.h,terminalview.cpp,moc_terminalbackend.cpp,moc_terminalview.cpp,nura-theme.h}`;
-QML `/opt/nura-qt/apps/terminal.qml`. Generate both mocs (Qt 6.12 `moc`; host
+Source: `/opt/vixen-qt/src/terminal/{main.cpp,terminalbackend.h,terminalbackend.cpp,terminalview.h,terminalview.cpp,moc_terminalbackend.cpp,moc_terminalview.cpp,vixen-theme.h}`;
+QML `/opt/vixen-qt/apps/terminal.qml`. Generate both mocs (Qt 6.12 `moc`; host
 `/usr/lib/qt6/moc` or on-device `/usr/lib/qt6/libexec/moc`). Build command (in
-`/build/nura-terminal`):
+`/build/vixen-terminal`):
 
 ```sh
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
@@ -145,19 +145,19 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   moc_terminalbackend.cpp moc_terminalview.cpp \
   -L/build/qtlibs -Wl,-rpath-link,/build/qtlibs:/build/gstlibs \
   -Wl,--allow-shlib-undefined \
-  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o nura-terminal
+  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o vixen-terminal
 ```
 
-Deploy binary `/opt/nura-qt/apps/nura-terminal`, QML
-`/opt/nura-qt/apps/terminal.qml`, sources to `/opt/nura-qt/src/terminal/`.
-Shell tile points to `/opt/nura-qt/apps/nura-terminal`.
+Deploy binary `/opt/vixen-qt/apps/vixen-terminal`, QML
+`/opt/vixen-qt/apps/terminal.qml`, sources to `/opt/vixen-qt/src/terminal/`.
+Shell tile points to `/opt/vixen-qt/apps/vixen-terminal`.
 
-## Notes (`nura-notes`)
+## Notes (`vixen-notes`)
 
-Source: `/opt/nura-qt/src/notes/{main.cpp,notesbackend.h,notesbackend.cpp,moc_notesbackend.cpp,nura-theme.h}`;
-QML `/opt/nura-qt/apps/notes.qml` (source copy in `/opt/nura-qt/src/notes/`).
+Source: `/opt/vixen-qt/src/notes/{main.cpp,notesbackend.h,notesbackend.cpp,moc_notesbackend.cpp,vixen-theme.h}`;
+QML `/opt/vixen-qt/apps/notes.qml` (source copy in `/opt/vixen-qt/src/notes/`).
 Generate moc with `/usr/lib/qt6/moc` or on-device `/usr/lib/qt6/libexec/moc`.
-Build command (in `/build/nura-notes`):
+Build command (in `/build/vixen-notes`):
 
 ```sh
 aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
@@ -167,30 +167,30 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
   main.cpp notesbackend.cpp moc_notesbackend.cpp \
   -L/build/qtlibs -Wl,-rpath-link,/build/qtlibs:/build/gstlibs \
   -Wl,--allow-shlib-undefined \
-  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o nura-notes
+  -lQt6Quick -lQt6Qml -lQt6Gui -lQt6DBus -lQt6Core -o vixen-notes
 ```
 
-Deploy binary `/opt/nura-qt/apps/nura-notes`, QML `/opt/nura-qt/apps/notes.qml`,
-sources to `/opt/nura-qt/src/notes/`. Shell Notes tile command is
-`/opt/nura-qt/apps/nura-notes` (mirrored in `/opt/nura-qt/shell.qml` and
-`/opt/nura-qt/src/shell.qml`). Note text persists at
-`/root/.config/Nura/notes.txt`; `NURA_NOTES_FILE` / `NURA_NOTES_QML` override
+Deploy binary `/opt/vixen-qt/apps/vixen-notes`, QML `/opt/vixen-qt/apps/notes.qml`,
+sources to `/opt/vixen-qt/src/notes/`. Shell Notes tile command is
+`/opt/vixen-qt/apps/vixen-notes` (mirrored in `/opt/vixen-qt/shell.qml` and
+`/opt/vixen-qt/src/shell.qml`). Note text persists at
+`/root/.config/Vixen/notes.txt`; `VIXEN_NOTES_FILE` / `VIXEN_NOTES_QML` override
 paths for tests.
 
-## Browser (`nura-browser`)
+## Browser (`vixen-browser`)
 
-Source: `/opt/nura-qt/src/browser/{nura-browser,nura-browser.py}`; QML not used.
+Source: `/opt/vixen-qt/src/browser/{vixen-browser,vixen-browser.py}`; QML not used.
 The browser is a Python 3 + PyGObject GTK3 + WebKit2GTK 4.1 app using the
 packages already present (`webkit2gtk-4.1` 2.54.4, `gtk+3.0`, `py3-gobject3`,
 `dbus`); no compilation step is needed. Deploy:
-- `/opt/nura-qt/apps/nura-browser` (shell wrapper setting
+- `/opt/vixen-qt/apps/vixen-browser` (shell wrapper setting
   `LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib`, HYBRIS Wayland linker paths,
   `LIBGLESV2=/vendor/lib64/egl/libGLES_mali.so`, `GDK_GL=gles`,
   `GDK_BACKEND=wayland`, `GTK_IM_MODULE=wayland`, `NO_AT_BRIDGE=1`,
   `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`, exec python script)
-- `/opt/nura-qt/apps/nura-browser.py` (main app; WebKit
+- `/opt/vixen-qt/apps/vixen-browser.py` (main app; WebKit
   `HardwareAccelerationPolicy.ALWAYS`; WebGL/ANGLE still disabled)
-- Sources to `/opt/nura-qt/src/browser/`
+- Sources to `/opt/vixen-qt/src/browser/`
 - Required libhybris EGL support: `/opt/mali/lib/libEGL.so.1.0.0` (original
   backup at `libEGL.so.1.0.0.orig`) is rebuilt from `/build/libhybris-wl` with
   client extensions `EGL_EXT_platform_base EGL_MESA_platform_surfaceless`,
@@ -202,20 +202,20 @@ packages already present (`webkit2gtk-4.1` 2.54.4, `gtk+3.0`, `py3-gobject3`,
   enter its GPU/Skia compositing path without touching Android
   `libGLESv2.so`'s bionic-TLS wrappers on musl threads.
 
-Shell Browser tile command is `/opt/nura-qt/apps/nura-browser` (in
+Shell Browser tile command is `/opt/vixen-qt/apps/vixen-browser` (in
 `shell.qml` + `src/shell.qml`); session cleanup also kills
-`/opt/nura-qt/apps/nura-browser.py` on shell restart. Browser state/theme uses
-`/root/.config/Nura/nura-settings.conf`, start page written to
-`/run/user/0/nura-browser-home.html`.
+`/opt/vixen-qt/apps/vixen-browser.py` on shell restart. Browser state/theme uses
+`/root/.config/Vixen/vixen-settings.conf`, start page written to
+`/run/user/0/vixen-browser-home.html`.
 
 ## Virtual Keyboard style
 
 The compositor Virtual Keyboard style lives at
-`/opt/nura-qt/qml/QtQuick/VirtualKeyboard/Styles/nura/style.qml` (source copy
-`/opt/nura-qt/src/keyboard/style.qml` + `images/`). Its color properties bind
-to `NuraSystem` palette tokens live; do not hardcode surface/text colors there
+`/opt/vixen-qt/qml/QtQuick/VirtualKeyboard/Styles/vixen/style.qml` (source copy
+`/opt/vixen-qt/src/keyboard/style.qml` + `images/`). Its color properties bind
+to `VixenSystem` palette tokens live; do not hardcode surface/text colors there
 except as fallback. `images/` holds dark (`#17212b`) variants of the built-in
-white key icons, selected automatically when `NuraSystem.isLight` is true; the
+white key icons, selected automatically when `VixenSystem.isLight` is true; the
 original white icons from the Qt built-in qrc are used for dark themes.
 
 ## libhybris Wayland build
@@ -240,17 +240,17 @@ The fbdev window direct-post source is mirrored in snapshot
 
 ## Media-key kernel module
 
-Source `/opt/nura-qt/src/media-keys/nura_media_keys.c` + Makefile; built on host
+Source `/opt/vixen-qt/src/media-keys/vixen_media_keys.c` + Makefile; built on host
 against kernel tree:
 
 ```sh
-make -C /home/keith/ymp-nura/vgdn O=/home/keith/ymp-nura/out-ymp ARCH=arm64 \
-  CROSS_COMPILE=/home/keith/ymp-nura/gcc49/bin/aarch64-linux-android- \
+make -C /home/keith/ymp-vixen/vgdn O=/home/keith/ymp-vixen/out-ymp ARCH=arm64 \
+  CROSS_COMPILE=/home/keith/ymp-vixen/gcc49/bin/aarch64-linux-android- \
   M=/tmp/opencode/media-keys modules
 ```
 
-Deploy `nura_media_keys.ko` to `/opt/nura-qt/`; loaded at boot by
-`/etc/local.d/65-nura-media-keys.start`.
+Deploy `vixen_media_keys.ko` to `/opt/vixen-qt/`; loaded at boot by
+`/etc/local.d/65-vixen-media-keys.start`.
 
 ## Connectivity kernel and boot scripts
 
@@ -264,32 +264,32 @@ image with the XZ initramfs (`/tmp/opencode/ramdisk_conn.cpio.xz`).
 Bluetooth HFP/HSP support is built out-of-tree against the same kernel tree
 without replacing the boot kernel: `CONFIG_BT_RFCOMM=m` +
 `CONFIG_BT_RFCOMM_TTY=y` in `out-ymp/.config`, then
-`make -C /home/keith/ymp-nura/vgdn O=/home/keith/ymp-nura/out-ymp ARCH=arm64 CROSS_COMPILE=/home/keith/ymp-nura/gcc49/bin/aarch64-linux-android- M=net/bluetooth/rfcomm modules`.
-Strip/copy `rfcomm.ko` to `/opt/nura-qt/rfcomm.ko` and
-`/opt/nura-qt/src/connectivity/rfcomm.ko`; `/etc/local.d/82-bluez.start`
+`make -C /home/keith/ymp-vixen/vgdn O=/home/keith/ymp-vixen/out-ymp ARCH=arm64 CROSS_COMPILE=/home/keith/ymp-vixen/gcc49/bin/aarch64-linux-android- M=net/bluetooth/rfcomm modules`.
+Strip/copy `rfcomm.ko` to `/opt/vixen-qt/rfcomm.ko` and
+`/opt/vixen-qt/src/connectivity/rfcomm.ko`; `/etc/local.d/82-bluez.start`
 insmods it before starting `bluetoothd`.
-Earlier connectivity recovery image: `/home/keith/ymp-nura/nura-recovery-conn5.img`
+Earlier connectivity recovery image: `/home/keith/ymp-vixen/vixen-recovery-conn5.img`
 (14,958,592 bytes, sha256
 `825a020c3ee4001393da4282378d7182c68a8b6e6a2e680c0970ffa3152cc6f9`).
 Current Vixen boot-splash recovery image:
-`/home/keith/ymp-nura/nura-recovery-vixen-splash.img` (14,958,592 bytes, sha256
+`/home/keith/ymp-vixen/vixen-recovery-vixen-splash.img` (14,958,592 bytes, sha256
 `311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`), kernel #22
 with only `init_2nd.sh` replaced in the original root-owned cpio, XZ CRC32 with
 `cu` block flags (`xz -C crc32 -9 -T0`), cmdline appended
 `quiet loglevel=0 logo.nologo vt.global_cursor_default=0`; flashed to
 `/dev/mmcblk0p1` only (never boot/bootloader). **Never use CRC64 XZ** — the
 3.18 kernel decoder only supports none/CRC32 and will panic on initramfs unpack.
-Vixen boot splash assets live in `/opt/nura-qt/boot/`: 12 pre-rendered
+Vixen boot splash assets live in `/opt/vixen-qt/boot/`: 12 pre-rendered
 variants `splash-{dark|light}-{orange|blue|green|violet|pink|red}.{png,raw}`
 (720x1280 PNG + 736x1280 RGBA dual-page framebuffer raw), a generator
-`/opt/nura-qt/src/boot/gen_boot_splash.py`, and
-`/opt/nura-qt/boot/update-splash-links.sh` which reads
-`/root/.config/Nura/nura-settings.conf` and points the stable
+`/opt/vixen-qt/src/boot/gen_boot_splash.py`, and
+`/opt/vixen-qt/boot/update-splash-links.sh` which reads
+`/root/.config/Vixen/vixen-settings.conf` and points the stable
 `boot-splash.{png,raw}` symlinks at the active variant. Dark variants use pure
 black background with white logo/version and accent-colored Vixen wordmark;
 light variants use pure white background with inverted black logo/version and
 the same accent wordmark. QML chooses the matching PNG directly and selects
-theme-aware Powered-by-Nura/dot colors; `NuraSystem` and the session script
+theme-aware Powered-by-Vixen/dot colors; `VixenSystem` and the session script
 keep the symlink current. The recovery p1 initramfs script still reads
 `boot-splash.raw`, so no recovery-image change is needed for splash variants.
 Design source assets: `/home/keith/Pictures/bootlogo.svg` and exported
@@ -316,14 +316,14 @@ Each snapshot gets two self-contained clean-install kits built from its
 Both build the same compact nested GPT root image (`pmOS_boot` 487 MiB ext2 at
 sector 2048 + `pmOS_root` 3 GiB ext4 at sector 999424, fixed filesystem/disk
 UUIDs, `zstd -6` compressed) and include the unchanged recovery partition image
-(`nura-recovery-vixen-splash.img`). The fastboot kit flashes `recovery` (p1)
+(`vixen-recovery-vixen-splash.img`). The fastboot kit flashes `recovery` (p1)
 and `userdata` (p30) with `fastboot -S 120M` sparse chunking for LK's 128 MiB
 max-download limit; the fallback kit writes the same two targets via
 `mtkclient` BROM with `preloader_boot0.img` only for the handshake. Both refuse
-other partitions and exclude transient `/root/.config/Nura/` user configs so
+other partitions and exclude transient `/root/.config/Vixen/` user configs so
 first boot is clean.
 
-To enter LK fastboot from running Nura, issue Linux
+To enter LK fastboot from running Vixen, issue Linux
 `reboot(LINUX_REBOOT_CMD_RESTART2, "bootloader")`; the MTK watchdog restart
 handler calls `rtc_mark_fast()` and LK boots into fastboot. The LK boot menu
 also offers Recovery/Fastboot selection via volume keys. TWRP is not used:
@@ -333,23 +333,23 @@ overwrite TWRP itself and provide no advantage over fastboot.
 BROM fallback uses host mtkclient with
 `/home/keith/ymp-backup2/mmcblk0boot0.img` as the preloader handshake argument
 (never written).
-Modified initramfs script source `/opt/nura-qt/src/boot/init_2nd.sh`
+Modified initramfs script source `/opt/vixen-qt/src/boot/init_2nd.sh`
 (`/tmp/opencode/ramdisk_conn/init_2nd.sh`; original backup
 `/tmp/opencode/splash-build/init_2nd.sh.orig`). MTP userspace responder source
-`/tmp/opencode/mtp/nura-mtp`, deployed to `/usr/local/bin/nura-mtp` and
-`/opt/nura-qt/src/mtp/nura-mtp`.
+`/tmp/opencode/mtp/vixen-mtp`, deployed to `/usr/local/bin/vixen-mtp` and
+`/opt/vixen-qt/src/mtp/vixen-mtp`.
 
 Daemon scripts live in `/tmp/opencode/conn/` on the host and are deployed to:
-- `/usr/local/bin/nura-wmt-daemon`
-- `/usr/local/bin/nura-bt-daemon`
+- `/usr/local/bin/vixen-wmt-daemon`
+- `/usr/local/bin/vixen-bt-daemon`
 - `/etc/local.d/80-connectivity.start` + `.stop`
-- `/etc/local.d/81-nura-bt.start` + `.stop`
+- `/etc/local.d/81-vixen-bt.start` + `.stop`
 - `/etc/local.d/82-bluez.start` + `.stop`
 
-`nura-wmt-daemon` handles the kernel `srh_patch` command channel with the stock
+`vixen-wmt-daemon` handles the kernel `srh_patch` command channel with the stock
 `/vendor/firmware/ROMv2_lm_patch_1_{0,1}_hdr.bin` headers (patch num 2, seq 1
 addr `00 00 0a f0`, seq 2 addr `00 00 06 00`) and powers WiFi via
-`/dev/wmtWifi`; `nura-bt-daemon` presents a BR/EDR controller via
+`/dev/wmtWifi`; `vixen-bt-daemon` presents a BR/EDR controller via
 `CONFIG_BT_HCIVHCI` and bridges H4 packets to `/dev/stpbt` (MTK BTIF STP).
 
 BlueZ 5.88 userland is installed from the Alpine package
@@ -358,10 +358,10 @@ offline with `apk add --no-network --allow-untrusted /tmp/bluez.apk`) providing
 `/usr/lib/bluetooth/bluetoothd` and `/usr/bin/bluetoothctl`; its dependencies
 (dbus/glib/json-c/readline/udev) are already present. Start/stop scripts live
 at `/etc/local.d/82-bluez.{start,stop}` (source in
-`/opt/nura-qt/src/connectivity/`); `/etc/bluetooth/main.conf` sets
-`Name = Nura YMP-A1`. Rebuild Settings/shell after changing the connection
+`/opt/vixen-qt/src/connectivity/`); `/etc/bluetooth/main.conf` sets
+`Name = Vixen YMP-A1`. Rebuild Settings/shell after changing the connection
 management sources with the normal Settings/Shell build commands above
-(`settingsbackend.*` uses Qt6DBus for BlueZ; `nurasystem.cpp` polls
+(`settingsbackend.*` uses Qt6DBus for BlueZ; `vixensystem.cpp` polls
 `bluetoothctl show` `Powered:` for the radio indicator).
 
 ## Packages installed on device (current)
@@ -383,12 +383,12 @@ GStreamer 1.28.10 and TagLib (same versions as the device):
   expects `../icons/`).
 - Build: `g++ -std=c++17 -O2 -fPIC src/main.cpp src/musicbackend.cpp
   src/moc_musicbackend.cpp $(pkg-config --cflags --libs Qt6Quick Qt6Qml Qt6DBus
-  gstreamer-1.0 taglib) -lz -o nura-music` (MOC with `/usr/lib/qt6/moc`).
-- AppDir layout: `usr/bin/nura-music`,
-  `usr/share/nura-music/{apps/music.qml,icons/}`, AppRun sets
-  `NURA_MUSIC_QML` and defaults `NURA_MUSIC_DIRS=$HOME/Music`, Qt libs/plugins
+  gstreamer-1.0 taglib) -lz -o vixen-music` (MOC with `/usr/lib/qt6/moc`).
+- AppDir layout: `usr/bin/vixen-music`,
+  `usr/share/vixen-music/{apps/music.qml,icons/}`, AppRun sets
+  `VIXEN_MUSIC_QML` and defaults `VIXEN_MUSIC_DIRS=$HOME/Music`, Qt libs/plugins
   and QML modules are bundled; host GStreamer plugins/PipeWire and
   graphics/Wayland/X11 system libs are used.
 - Packaging used `linuxdeploy`/`linuxdeploy-plugin-qt` (Qt deployment) plus
   `appimagetool --no-appstream`; output
-  `/home/keith/Applications/NuraMusic-x86_64.AppImage`.
+  `/home/keith/Applications/VixenMusic-x86_64.AppImage`.

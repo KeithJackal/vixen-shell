@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * Terminal app UI (org.nura.App.terminal).
+ * Terminal app UI (org.vixen.App.terminal).
  *
  * The Wayland Virtual Keyboard is kept focused at all times and the terminal
  * view is padded to sit directly above the keyboard. The PTY runs a full
@@ -12,7 +12,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
-import NuraTerminal 1.0
+import VixenTerminal 1.0
 
 Window {
     id: root

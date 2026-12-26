@@ -12,7 +12,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QUrl>
-#include "nura-paths.h"
+#include "vixen-paths.h"
 #include <QDebug>
 #include <QTimer>
 
@@ -22,13 +22,13 @@ int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    app.setApplicationName(QStringLiteral("nura-music"));
-    app.setOrganizationName(QStringLiteral("Nura"));
+    app.setApplicationName(QStringLiteral("vixen-music"));
+    app.setOrganizationName(QStringLiteral("Vixen"));
 
     MusicBackend music;
 
     const QUrl qmlUrl = QUrl::fromLocalFile(qEnvironmentVariable(
-        "NURA_MUSIC_QML", NuraPaths::dataPath(QStringLiteral("apps/music.qml"))));
+        "VIXEN_MUSIC_QML", VixenPaths::dataPath(QStringLiteral("apps/music.qml"))));
 
     QQmlEngine *engine = nullptr;
     QObject *rootObject = nullptr;

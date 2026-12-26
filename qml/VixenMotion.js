@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /*
- * Global internal-navigation motion rules for Nura apps (Vixen).
+ * Global internal-navigation motion rules for Vixen apps (Vixen).
  * Every app context-menu page transition uses these exact values:
  *  - forward (tap into a new context menu): new page card slides in from the
  *    right over contextForwardDuration; previous page fades out over

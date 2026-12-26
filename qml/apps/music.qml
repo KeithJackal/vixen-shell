@@ -8,7 +8,7 @@
  *    row (shuffle 96, prev 112, play/pause 140, next 112, loop 96; 4px radius).
  *  - Library: hamburger/header, folder nav/kill toggle, shuffle row, folder &
  *    track ListView. Back inside folders is handled by the shell's global
- *    chevron animation via org.nura.App.music; player ignores back gesture.
+ *    chevron animation via org.vixen.App.music; player ignores back gesture.
  */
 import QtQuick
 import QtQuick.Window
@@ -886,7 +886,7 @@ Window {
 
     // Global forward context-menu transition: new folder card slides in from
     // the right while the previous folder snapshot fades out.
-    NuraContextTransition {
+    VixenContextTransition {
         id: contextTransition
         snapshotTarget: libraryView
     }

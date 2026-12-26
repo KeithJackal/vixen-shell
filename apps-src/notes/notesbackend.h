@@ -3,7 +3,7 @@
 
 #include <QObject>
 #include <QString>
-#include "nura-theme.h"
+#include "vixen-theme.h"
 
 class QFileSystemWatcher;
 class QSettings;
@@ -11,9 +11,9 @@ class QSettings;
 /*
  * NotesBackend — Qt/QML backend for the Notes app.
  *
- * Exposes the shared Nura palette (live-reloaded from QSettings
- * Nura/nura-settings) and persists the single note as UTF-8 text to
- * /root/.config/Nura/notes.txt (override with NURA_NOTES_FILE for tests).
+ * Exposes the shared Vixen palette (live-reloaded from QSettings
+ * Vixen/vixen-settings) and persists the single note as UTF-8 text to
+ * /root/.config/Vixen/notes.txt (override with VIXEN_NOTES_FILE for tests).
  */
 class NotesBackend : public QObject
 {
@@ -74,7 +74,7 @@ private:
     QString notesFilePath() const;
     void loadText();
 
-    NuraTheme m_theme;
+    VixenTheme m_theme;
     QString m_initialText;
     QString m_savedText;
     QSettings *m_themeSettings = nullptr;

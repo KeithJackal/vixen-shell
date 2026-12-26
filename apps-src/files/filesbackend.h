@@ -7,14 +7,14 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QList>
-#include "nura-theme.h"
+#include "vixen-theme.h"
 
 class QDBusVirtualObject;
 class QSettings;
 class QFileSystemWatcher;
 
 /*
- * FilesBackend — Qt/QML backend for the Files app (org.nura.App.files).
+ * FilesBackend — Qt/QML backend for the Files app (org.vixen.App.files).
  *
  * Practical touch-oriented file browser:
  *  - virtual storage root (internal /root + mounted SD card volumes)
@@ -213,6 +213,6 @@ private:
     QSettings *m_settings = nullptr;
     QSettings *m_themeSettings = nullptr;
     QFileSystemWatcher *m_themeWatcher = nullptr;
-    NuraTheme m_theme;
+    VixenTheme m_theme;
     QDBusVirtualObject *m_control = nullptr;
 };

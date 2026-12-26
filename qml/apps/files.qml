@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * Files app UI (org.nura.App.files) — practical touch file manager.
+ * Files app UI (org.vixen.App.files) — practical touch file manager.
  *
  *  - storage root (internal storage + SD card), clickable breadcrumbs
  *  - list/grid toggle, sort dialog (name/date/size + ascending)
@@ -1353,7 +1353,7 @@ Window {
 
     // Global forward context-menu transition: new page slides in from the
     // right while the previous page snapshot fades out.
-    NuraContextTransition {
+    VixenContextTransition {
         id: contextTransition
         snapshotTarget: filesPage
     }

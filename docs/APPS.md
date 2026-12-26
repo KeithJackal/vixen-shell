@@ -2,13 +2,13 @@
 
 ## 1. Launching apps
 
-Home tiles call `NuraSystem.launchApp(id, commandLine)`. It:
+Home tiles call `VixenSystem.launchApp(id, commandLine)`. It:
 
 - Resumes a matching backgrounded process if present: promotes it to foreground
-  and sends `ShowUi()` via D-Bus (`org.nura.App.<id>`), avoiding a second
+  and sends `ShowUi()` via D-Bus (`org.vixen.App.<id>`), avoiding a second
   instance.
 - Otherwise stops any foreground app and starts a `QProcess` with:
-  - `QT_QPA_PLATFORM=wayland`, `WAYLAND_DISPLAY=wayland-nura`,
+  - `QT_QPA_PLATFORM=wayland`, `WAYLAND_DISPLAY=wayland-vixen`,
     `QT_WAYLAND_DISABLE_WINDOWDECORATION=1`,
     `QSG_RHI_BACKEND=opengl`
   - `LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib`
@@ -19,8 +19,8 @@ Home tiles call `NuraSystem.launchApp(id, commandLine)`. It:
   - strips compositor-only env (`QT_QPA_EGLFS_*`, `QT_IM_MODULE`,
     `QML_IMPORT_PATH`, `QT_VIRTUALKEYBOARD_STYLE`, `QT_QUICK_BACKEND`,
     `HYBRIS_EGLPLATFORM` inherited from shell, etc.)
-- Logs stdout/stderr to `/var/log/nura-app-<id>.log` (truncated at launch).
-- Connect `finished` → `NuraSystem::onAppFinished`, update active state.
+- Logs stdout/stderr to `/var/log/vixen-app-<id>.log` (truncated at launch).
+- Connect `finished` → `VixenSystem::onAppFinished`, update active state.
 
 Clients render with Qt Quick OpenGL RHI on Mali-T860 via libhybris Wayland EGL;
 their gralloc buffers are shared with the compositor through `android_wlegl`.
@@ -32,9 +32,9 @@ compiled Qt app.
 Optional interface implemented by apps that want back-override, backgrounding
 or explicit show/hide behaviour. Generic shell logic:
 
-- Bus name: `org.nura.App.<appId>` (Music: `org.nura.App.music`)
-- Object path: `/org/nura/App`
-- Interface: `org.nura.App`
+- Bus name: `org.vixen.App.<appId>` (Music: `org.vixen.App.music`)
+- Object path: `/org/vixen/App`
+- Interface: `org.vixen.App`
 
 Methods:
 
@@ -46,8 +46,8 @@ Methods:
 | `CloseApp` | `() -> bool` | Called when user exits app (home gesture/back at first screen). Return `true` to stay alive in background (shell parks process in `m_backgroundApps`); return `false` or omit interface for default terminate. |
 | `ShowUi` | `() -> void` | Recreate/unhide UI when a background app is resumed. |
 
-Global internal context-menu motion (shared `/opt/nura-qt/qml/NuraMotion.js` and
-`NuraContextTransition.qml`): forward context-menu opens slide the new page in
+Global internal context-menu motion (shared `/opt/vixen-qt/qml/VixenMotion.js` and
+`VixenContextTransition.qml`): forward context-menu opens slide the new page in
 from the right (240 ms OutCubic) while the previous page snapshot fades out
 (200 ms OutCubic); back gestures inside context menus (BackMode 1) get a slight
 app-surface fade (to 0.72 over 240 px drag, restore 140 ms) from the shell;
@@ -55,29 +55,29 @@ BackMode 0 main app menus keep the solid card slide with no fade. Settings
 Debug, Files folder/preview navigation and Music folder navigation use the
 shared forward rule.
 
-`NuraSystem::appBackMode()/appCanGoBack()/appGoBack()/exitApp()` implement
+`VixenSystem::appBackMode()/appCanGoBack()/appGoBack()/exitApp()` implement
 synchronous D-Bus calls (800–1500 ms timeouts) and default-kill policy.
 `BackGestureProgress` was removed when the back chevron animation moved to the
 compositor.
 
-## 3. Music app (`nura-music` / `music.qml`)
+## 3. Music app (`vixen-music` / `music.qml`)
 
 ### Backend (`musicbackend.h/.cpp`)
 
 - GStreamer: `playbin` with `pipewiresink` (falls back to `autoaudiosink`);
   audio flag only; EOS advances queue respecting loop mode; 200 ms poll timer
   updates position/duration/playing state.
-- MPRIS service `org.mpris.MediaPlayer2.nura` at `/org/mpris/MediaPlayer2`:
+- MPRIS service `org.mpris.MediaPlayer2.vixen` at `/org/mpris/MediaPlayer2`:
   implements `org.mpris.MediaPlayer2.Player` (PlayPause/Play/Pause/Stop/Next/
   Previous/Seek/SetPosition methods; Properties Get/GetAll; PlaybackStatus,
   Metadata, Position, capabilities, etc.) and MediaPlayer2 Identity/Quit.
   Metadata includes `xesam:title`, `xesam:artist`, `xesam:album` (also exposed
   as `currentAlbum`) and `xesam:url`.
-- App control `org.nura.App.music`: `BackMode` (2 when full-screen player,
+- App control `org.vixen.App.music`: `BackMode` (2 when full-screen player,
   1 in folder menus, 0 at library root), `CanGoBack`/`GoBack` only navigate
   folders (`canGoUp()`), `CloseApp` returns `true` (background) unless
   `killOnExit`, `ShowUi` emits `showUiRequested`.
-- Library scan: if `NURA_MUSIC_DIRS` (colon-separated directories) is set, only
+- Library scan: if `VIXEN_MUSIC_DIRS` (colon-separated directories) is set, only
   those roots are used (host/AppImage wrapper sets this to `$HOME/Music`).
   Otherwise roots are found under `/root/Music`, `/home`, `/run/media`, `/media`,
   `/mnt` by searching directories named `Music` (depth ≤4; skips hidden and
@@ -93,13 +93,13 @@ compositor.
   folder name, then `Unknown album`); CP1251 mojibake repair heuristic handles
   legacy Russian tags. Folder cover search prefers cover/folder/front/album/
   AlbumArt large; otherwise embedded picture extracted to
-  `/root/.cache/nura-music/art/<md5>.<ext>`.
+  `/root/.cache/vixen-music/art/<md5>.<ext>`.
 - Queue/state: `m_tracks` = direct audio files of selected folder (filename
   sorted so `NN - title` order preserved); `startTrack(index, direction)` emits
   `trackChanged` with `trackChangeDirection` (+1 next/right-to-left flick, -1
   previous, 0 loop-one no flick). Shuffle chooses random different track and
   keeps history for Previous; loopMode 0 off / 1 all / 2 one. QSettings
-  `Nura/nura-music`: `killOnExit`, `shuffleEnabled`, `loopMode`.
+  `Vixen/vixen-music`: `killOnExit`, `shuffleEnabled`, `loopMode`.
 - UI lifecycle: `main.cpp` creates `QQmlEngine`/QML component on demand
   (`showUiRequested`) and deletes root window + engine on `hideUiRequested`
   (background playback keeps GStreamer/MPRIS alive); sets
@@ -120,7 +120,7 @@ compositor.
 - Player ignores back gesture; library folders use shell-global chevron back
   animation; library root exits to Home via back.
 
-## 4. Files app (`nura-files` / `files.qml`)
+## 4. Files app (`vixen-files` / `files.qml`)
 
 Practical touch-oriented file manager (minimal browsing/preview plus
 list/grid, sorting, search, multi-select and file operations).
@@ -131,7 +131,7 @@ list/grid, sorting, search, multi-select and file operations).
   `/run/media/root` and `/media/root` (currently the FAT32 SD card at
   `/run/media/root/6A71-3479`). Traversal is confined to the selected storage
   root via canonical paths; hidden entries and symlinks are skipped.
-- Sort/view preferences persist in QSettings `Nura/nura-files` (`sortMode` =
+- Sort/view preferences persist in QSettings `Vixen/vixen-files` (`sortMode` =
   name/date/size, `sortAscending`, `viewMode` = list/grid). Folders are always
   listed before files, then locale-aware sort with direction; size/date tie
   breaks by name. Root storage entries honor search/order.
@@ -156,7 +156,7 @@ list/grid, sorting, search, multi-select and file operations).
   navigation but clears after paste/cancel or if its source is deleted/renamed.
 - Previews unchanged: images (`PreserveAspectFit`, common raster/SVG formats)
   and UTF-8 text up to 512 KiB; audio files prompt to use the Music action.
-- App control `org.nura.App.files`: `BackMode` = 1 when a modal/selection/search
+- App control `org.vixen.App.files`: `BackMode` = 1 when a modal/selection/search
   /preview/folder state exists, 0 only at the Storage root. `GoBack` is queued
   via `QTimer::singleShot(0)` and processes: modal open → emits
   `transientDismissRequested` for QML to close dialogs; selection active → clear
@@ -164,7 +164,7 @@ list/grid, sorting, search, multi-select and file operations).
   return to folder; folder → parent; storage root → false (shell exits Home).
   `CloseApp` returns `false` so Files terminates when leaving.
 - `main.cpp` exposes `FilesBackend` as context property `Files` and loads
-  `NURA_FILES_QML` or `/opt/nura-qt/apps/files.qml`.
+  `VIXEN_FILES_QML` or `/opt/vixen-qt/apps/files.qml`.
 
 ### QML (`files.qml`)
 
@@ -193,41 +193,41 @@ list/grid, sorting, search, multi-select and file operations).
 
 - Selecting exactly one audio file or folder enables Music in the selection
   bar (`selectedPlayableInMusic`). `playSelectedInMusic()` calls shell D-Bus
-  `org.nura.Shell` at `/org/nura/Shell`, method
+  `org.vixen.Shell` at `/org/vixen/Shell`, method
   `PlayMusicFolder(s folder) -> b`.
-- `NuraSystem::playMusicFolder()` updates shell active app through
+- `VixenSystem::playMusicFolder()` updates shell active app through
   `appSwitchRequested("music", "Music")`, stops Files, then either sends
   `PlayFolder(folder)` + `ShowUi` to a backgrounded Music instance (D-Bus
-  `org.nura.App.music`) or launches `/opt/nura-qt/apps/nura-music --folder
+  `org.vixen.App.music`) or launches `/opt/vixen-qt/apps/vixen-music --folder
   <folder>`.
 - Music `playFolder()` opens the folder, starts the first direct audio track if
   present (full-screen player), otherwise shows the folder library; `--folder`
   in `main.cpp` schedules the same after startup.
 
-## 5. Settings app (`nura-settings` / `settings.qml`)
+## 5. Settings app (`vixen-settings` / `settings.qml`)
 
 Sections: Wireless, Display, Battery, Theme (with Wallpaper), About and a
 separate Debug submenu.
 
 ### Backend (`settingsbackend.h/.cpp`)
 
-- Hardware/software control goes through shell D-Bus `org.nura.Shell`
-  (`/org/nura/Shell`): `SetBrightness(i 5..100)`, `SetIdleTimeout(i 0..3600,
+- Hardware/software control goes through shell D-Bus `org.vixen.Shell`
+  (`/org/vixen/Shell`): `SetBrightness(i 5..100)`, `SetIdleTimeout(i 0..3600,
   0=Never)`, `SetWifiEnabled(b)`, `SetBluetoothEnabled(b)`, plus `RefreshDebug`
-  and `Reboot` for the Debug submenu. Shell's NuraSystem remains the single
+  and `Reboot` for the Debug submenu. Shell's VixenSystem remains the single
   owner of brightness, idle timer, radio and reboot state.
-- App control D-Bus `org.nura.App.settings` at `/org/nura/App`:
+- App control D-Bus `org.vixen.App.settings` at `/org/vixen/App`:
   `BackMode`/`CanGoBack` return 1/true while the Debug submenu page is open,
   and `GoBack` emits `debugPageBackRequested` (queued) so hardware/status-bar
   Back closes the submenu instead of exiting Settings; `CloseApp` returns
   false. With the submenu closed, back uses normal system exit behavior.
 - Debug submenu backend: polls runtime hardware/tmpfs state into
   `debugSmallCores` (CPU0 online), `debugForceMaxBrightness` (marker
-  `/run/nura-debug/max-brightness`), `debugForceMaxClock`
-  (`/run/nura-debug/max-clock`), `debugUsbDataDisabled`
+  `/run/vixen-debug/max-brightness`), `debugForceMaxClock`
+  (`/run/vixen-debug/max-clock`), `debugUsbDataDisabled`
   (`/sys/class/android_usb/android0/enable == 0`) and
-  `debugUsbChargingDisabled` (`/run/nura-debug/usb-charging-disabled`).
-  Actions call `/usr/local/sbin/nura-debugctl` through `runDebugCtl()`:
+  `debugUsbChargingDisabled` (`/run/vixen-debug/usb-charging-disabled`).
+  Actions call `/usr/local/sbin/vixen-debugctl` through `runDebugCtl()`:
   `setDebugSmallCores(enabled)` (`smallcores on|off`), `setDebugForceMaxBrightness`
   (`maxbrightness on|off` + shell `RefreshDebug`), `setDebugForceMaxClock`
   (`maxclock on|off`), `setDebugUsbMode("normal"|"data"|"alloff")` (`usb
@@ -236,11 +236,11 @@ separate Debug submenu.
   off|on`, MTP-only gadget), `debugSoftReboot()` (`softreboot`),
   `debugExitToXfce()` (`xfce`) and `debugReboot()` (shell `Reboot`, helper
   `reboot` fallback). Except `bootLogs`, debug state is runtime-only (tmpfs
-  `/run/nura-debug`, cleared on reboot) and never touches user theme data.
+  `/run/vixen-debug`, cleared on reboot) and never touches user theme data.
 - About info (`loadAboutInfo()` at construction, `about*` CONSTANT or
   properties): OS from `/etc/os-release` (`PRETTY_NAME`) plus
   `/proc/sys/kernel/osrelease` and kernel build number from `/proc/version`
-  (`Nura edge · 3.18.119+ #22`); custom shell name/version from
+  (`Vixen edge · 3.18.119+ #22`); custom shell name/version from
   `shell-identity.h` (`Vixen 1.4.0`); resolution from
   `/sys/class/graphics/fb0/modes`; refresh rate measured once with
   `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); storage
@@ -251,7 +251,7 @@ separate Debug submenu.
   Mali-T860 MP2`).
 - Polls every 1.5 s: battery capacity/status/health/technology/temp/voltage/
   current/power source from `/sys/class/power_supply`; brightness from
-  backlight sysfs; idle timeout from QSettings `Nura/nura-shell`; Wi-Fi/Bluetooth
+  backlight sysfs; idle timeout from QSettings `Vixen/vixen-shell`; Wi-Fi/Bluetooth
   availability from `/sys/class/net/wlan*`, `/sys/class/bluetooth/hci*` and
   `/sys/class/rfkill/*`. Wi-Fi radio state is read via NetworkManager system
   D-Bus `WirelessEnabled` (no `nmcli` subprocess per poll) and the connected
@@ -262,12 +262,12 @@ separate Debug submenu.
   availability is derived from `/sys/class/bluetooth/hci*` and
   `/sys/class/rfkill/*`, with powered state from BlueZ `Adapter1.Powered`
   (falling back to rfkill `soft`/`hard` when BlueZ is absent). Shell
-  `NuraSystem::toggleWifi` runs `nmcli radio wifi on|off`; `toggleBluetooth`
+  `VixenSystem::toggleWifi` runs `nmcli radio wifi on|off`; `toggleBluetooth`
   runs `bluetoothctl power on|off` when BlueZ is installed (rfkill fallback
   otherwise). Successful toggles persist `wifiEnabled`/`bluetoothEnabled` in
-  `Nura/nura-shell.conf`; after boot `NuraSystem` applies the saved preferences
+  `Vixen/vixen-shell.conf`; after boot `VixenSystem` applies the saved preferences
   (with retries) so Quick Settings/Settings toggles keep their last state across
-  reboots, and `nura-wmt-daemon` respects saved Wi-Fi off. Its poller reads
+  reboots, and `vixen-wmt-daemon` respects saved Wi-Fi off. Its poller reads
   `bluetoothctl show` `Powered:` so shell/icons
   stay in sync with BlueZ. If hardware/daemon is absent the backend still
   reports unavailable and the UI shows the disabled fallback.
@@ -282,7 +282,7 @@ separate Debug submenu.
   `wifiConnected`/`wifiConnectedSsid`/`wifiScanning`/`wifiBusy`.
 - Bluetooth connection management (SettingsBackend, BlueZ 5.88 over system
   D-Bus `org.bluez`): registers a `QDBusVirtualObject` `org.bluez.Agent1`
-  at `/org/nura/bluezagent` with capability `NoInputNoOutput` (auto-confirms
+  at `/org/vixen/bluezagent` with capability `NoInputNoOutput` (auto-confirms
   SSP/authorization, legacy PIN fallback `0000`) and sets it as default agent;
   polls `ObjectManager.GetManagedObjects` for `Adapter1`/`Device1`
   properties (name, address, paired/trusted/connected, RSSI, icon/kind), sorts
@@ -292,7 +292,7 @@ separate Debug submenu.
   `connectBluetooth(address)` calls Device1.Pair when needed, sets Trusted,
   then Device1.Connect (async QDBusPendingCallWatcher); `disconnectBluetooth`
   and `forgetBluetooth` call Device1.Disconnect / Adapter1.RemoveDevice.
-- Theme persistence: QSettings `Nura/nura-settings` keys `accent`
+- Theme persistence: QSettings `Vixen/vixen-settings` keys `accent`
   (`orange` `#e07030`, `blue` `#3f8fd2`, `green` `#3daa78`, `violet` `#9a7ad6`,
   `pink` `#e05a9a`, `red` `#e05a5a`), `background` (`accent`, `black`
   `#05080b`, `light`) and `wallpaper` (`none`, built-in id such as `aurora`, or
@@ -302,28 +302,28 @@ separate Debug submenu.
   Wallpaper **Apply** button is tapped; `applyTheme(accent, background)` writes
   both keys atomically and `applyWallpaper(value)` commits the selection.
   Custom 9:16 picks and crop results are saved as 720×1280 PNGs in
-  `/root/.config/Nura/wallpapers/` (last two retained and exposed as
+  `/root/.config/Vixen/wallpapers/` (last two retained and exposed as
   `savedWallpapers` Recent tiles) before Apply so they survive removal of
   external media. Wallpaper thumbnails are 176×238; `browseWallpaper()`
   defaults to the mounted SD card volume.
 - Wallpaper: `applyWallpaper(value)` validates the built-in SVG in
-  `/opt/nura-qt/wallpapers/<id>.svg` or existing custom image file, normalizes
+  `/opt/vixen-qt/wallpapers/<id>.svg` or existing custom image file, normalizes
   `file://` URLs to local absolute paths, persists `wallpaper` and emits
   `themeChanged`. `browseWallpaper(path)` lists subfolders and supported image
   files (`png/jpg/jpeg/webp/bmp/gif/svg`) in the chosen directory, exposing
   `wallpaperBrowserPath`, `wallpaperBrowserParent` and
-  `wallpaperBrowserEntries` for the touch image picker. NuraSystem resolves
+  `wallpaperBrowserEntries` for the touch image picker. VixenSystem resolves
   the same value to `wallpaperSource` (`file://…`) and `wallpaper`; shell Home
   and lock screen render it full-bleed (`PreserveAspectCrop`) with a
   background-color scrim (42% dark / 55% light) for text readability.
   Custom images with an aspect ratio different from 9:16 (1.5% tolerance) open
   the crop flow: `startWallpaperCrop(path)` reads the image (auto EXIF
-  orientation), creates a ≤1280 px preview in `/tmp/nura-wallpaper-crop-*.png`
+  orientation), creates a ≤1280 px preview in `/tmp/vixen-wallpaper-crop-*.png`
   and exposes `wallpaperCropActive`/`wallpaperCropPreview`/
   `wallpaperCropWidth`/`wallpaperCropHeight`; `cancelWallpaperCrop()` cleans
   up; `applyWallpaperCrop(x,y,w,h)` takes a normalized crop rectangle, crops
   the full-resolution image, scales to 720x1280 PNG and atomically saves to
-  `/root/.config/Nura/wallpapers/wallpaper-<timestamp>.png` (removing older
+  `/root/.config/Vixen/wallpapers/wallpaper-<timestamp>.png` (removing older
   `wallpaper-*.png` copies and updating `wallpaper` in QSettings). Images
   already 9:16 are applied directly.
 - `accent` background is an accent-tinted dark shade: orange `#17110c`, blue
@@ -334,22 +334,22 @@ separate Debug submenu.
   `#fcf1e8`), white surfaces, accent-tinted alt/selected/off/low surfaces and
   borders, dark primary/secondary text (`#17212b`/`#243445`), muted text
   (`#5f7284`), white knobs, and accent-colored icon variants. Shared palette
-  logic lives in `nura-theme.h` and is copied into all four component sources
+  logic lives in `vixen-theme.h` and is copied into all four component sources
   (shell, settings, files, music); QML binds to palette properties from
-  NuraSystem/Settings/Files/Music (`isLight`, `surfaceColor`,
+  VixenSystem/Settings/Files/Music (`isLight`, `surfaceColor`,
   `surfaceAltColor`, `surfaceSelectedColor`, `surfaceOffColor`,
   `surfaceLowColor`, `borderColor`, `borderStrongColor`,
   `borderHighlightColor`, `textPrimaryColor`, `textSecondaryColor`,
   `textMutedColor`, `textFaintColor`, `knobColor`).
-  Settings writes/syncs immediately. Shell NuraSystem, FilesBackend and
+  Settings writes/syncs immediately. Shell VixenSystem, FilesBackend and
   MusicBackend watch the config directory and reload live (`themeChanged`).
   Accent drives the system-wide highlight palette (including with `midnight`
   background): homescreen list icons/date/chevrons, status-bar Back label,
   lock/power-menu highlights and back chevron, Quick Settings date/active
   toggle tint+border+label/battery fill/brightness slider, volume OSD fill, and
-  Files/Music/Settings active controls and highlights. NuraSystem exposes
+  Files/Music/Settings active controls and highlights. VixenSystem exposes
   `accentName`/`accentColor`; accent-specific SVG variants live in
-  `/opt/nura-qt/icons/` (`app icons apps/app-<name>-<accent>.svg`,
+  `/opt/vixen-qt/icons/` (`app icons apps/app-<name>-<accent>.svg`,
   `back-chevron-<accent>.svg`, Music `shuffle/loop/loop-one-active-<accent>.svg`).
   Shell/Files/Music/Settings/Quick Settings panels, cards, rows, buttons,
   toggles and sliders must consume the palette baseline tokens (`surface*`,
@@ -402,7 +402,7 @@ separate Debug submenu.
     desktop and Reboot device. Soft reboot/Exit/Reboot require confirmation in
     a dialog. The main Display brightness slider is disabled while
     force-max-brightness is active. Hardware/status-bar Back closes the submenu
-    first through `org.nura.App.settings`.
+    first through `org.vixen.App.settings`.
   - Wallpaper: its own section with the same 30 px title + 2 px accent divider
     line as the other sections, caption "Home and lock screen", live preview
     banner (current label: Theme background / Built-in · name / Custom ·
@@ -419,15 +419,15 @@ separate Debug submenu.
     across shell/app restarts. All Settings controls use enlarged padding,
     spacing, text and touch targets.
 - Bottom toast for errors/notices; Home/Settings tile command is
-  `/opt/nura-qt/apps/nura-settings`.
+  `/opt/vixen-qt/apps/vixen-settings`.
 
-## 6. Terminal app (`nura-terminal` / `terminal.qml`)
+## 6. Terminal app (`vixen-terminal` / `terminal.qml`)
 
 ### Backend (`terminalbackend.h/.cpp`)
 
 - Spawns `/bin/bash --noprofile --norc -i` on a POSIX PTY (`posix_openpt`,
   `grantpt`, `unlockpt`, `setsid`, `TIOCSCTTY`), cwd `/root`,
-  `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=NuraTerminal`,
+  `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=VixenTerminal`,
   `LANG/LC_ALL=C.UTF-8`; child sets `PR_SET_PDEATHSIG=SIGHUP` so closing the app
   kills its shell.
 - Non-blocking `QSocketNotifier` reads master output and decodes incremental
@@ -444,15 +444,15 @@ separate Debug submenu.
   delete/escape/tab/enter/backspace/ctrl-c/d/z/l`, honoring application cursor
   keys), `clearOutput()` (clears grid + scrollback); shell EOF appends
   `[Session ended]` and marks `running=false`. Back gesture at root exits and
-  terminates the app/session (no background mode/org.nura.App interface).
+  terminates the app/session (no background mode/org.vixen.App interface).
 - Public grid API for the view: `lineAt(viewRow, scrollOffset)`, columns/rows,
   cursor position/visibility, scrollback count, alternate-screen state.
-- Shared `nura-theme.h` palette with live theme watcher; QML colors animate
+- Shared `vixen-theme.h` palette with live theme watcher; QML colors animate
   with the same 280 ms Behaviors as other apps.
 
 ### View (`terminalview.h/.cpp`)
 
-- `QQuickPaintedItem` registered as `NuraTerminal 1.0 TerminalView`; sizes the
+- `QQuickPaintedItem` registered as `VixenTerminal 1.0 TerminalView`; sizes the
   PTY grid automatically from its pixel geometry (`DejaVu Sans Mono` 18 px,
   ~59x26 cells in the phone viewport) and paints runs of cells with theme
   default colors, ANSI/xterm palette/truecolor colors, attributes, a blinking
@@ -481,21 +481,21 @@ separate Debug submenu.
 
 ## 7. Notes and Browser
 
-- Notes (`nura-notes`; `apps/notes.qml` + `NotesBackend`): compiled Qt Quick
-  Wayland app launched directly as `/opt/nura-qt/apps/nura-notes` from the
-  shell tile. It consumes the shared `nura-theme.h` palette and watches
-  `QSettings Nura/nura-settings` to follow accent/background changes live
+- Notes (`vixen-notes`; `apps/notes.qml` + `NotesBackend`): compiled Qt Quick
+  Wayland app launched directly as `/opt/vixen-qt/apps/vixen-notes` from the
+  shell tile. It consumes the shared `vixen-theme.h` palette and watches
+  `QSettings Vixen/vixen-settings` to follow accent/background changes live
   (4 px card radius, `surfaceColor`/`borderColor`/text palette tokens, 280 ms
   color transitions). A single full-area `TextArea` uses the compositor
   Virtual Keyboard; every edit is saved immediately as UTF-8 via atomic
-  `QSaveFile` to `/root/.config/Nura/notes.txt` (override with
-  `NURA_NOTES_FILE` for tests) and reloaded on launch, so closing/reopening
+  `QSaveFile` to `/root/.config/Vixen/notes.txt` (override with
+  `VIXEN_NOTES_FILE` for tests) and reloaded on launch, so closing/reopening
   and reboot preserve the note. Deliberately minimal: one note, no folders or
   database.
-- Browser (`nura-browser` wrapper + `nura-browser.py`): lightweight GTK3 +
+- Browser (`vixen-browser` wrapper + `vixen-browser.py`): lightweight GTK3 +
   WebKit2GTK 4.1 (already-installed `webkit2gtk-4.1`, `gtk+3.0`,
   `py3-gobject3`) Wayland app launched from the Browser tile
-  (`/opt/nura-qt/apps/nura-browser`). The wrapper uses the Mali/libhybris
+  (`/opt/vixen-qt/apps/vixen-browser`). The wrapper uses the Mali/libhybris
   EGL stack (`LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib`, HYBRIS Wayland
   linker vars, `LIBGLESV2=/vendor/lib64/egl/libGLES_mali.so`,
   `HYBRIS_EGLPLATFORM=wayland`, `GDK_GL=gles`), `GDK_BACKEND=wayland`,
@@ -504,16 +504,16 @@ separate Debug submenu.
   acceleration is enabled (`HardwareAccelerationPolicy.ALWAYS`) and renders
   through Skia/Mali GPU compositing (no Chromium/QtWebEngine install needed;
   WebGL/ANGLE stays disabled). Palette and accent follow
-  `/root/.config/Nura/nura-settings.conf` live (palette math replicated from
-  `nura-theme.h`, applied via GTK CSS; themed in-memory start page written to
-  `/run/user/0/nura-browser-home.html`). Toolbar is two rows: a full-width 64 px URL entry (28 px font) + 92 px Go
+  `/root/.config/Vixen/vixen-settings.conf` live (palette math replicated from
+  `vixen-theme.h`, applied via GTK CSS; themed in-memory start page written to
+  `/run/user/0/vixen-browser-home.html`). Toolbar is two rows: a full-width 64 px URL entry (28 px font) + 92 px Go
   button on top, and a second row of four large equal-width Back / Forward /
   Reload–Stop / Home buttons (30 px glyphs) below; all controls use 4 px
   corners and palette tokens. URL entry
   accepts `http(s)/file/about/data` URIs, bare domains/IPs (prepends
   `https://`), and treats other text as a DuckDuckGo Lite search; GTK
   `GTK_IM_MODULE=wayland` registers `zwp_text_input_v3` so tapping the entry
-  opens the compositor's Nura Virtual Keyboard (`Qt Virtual Keyboard` Return
+  opens the compositor's Vixen Virtual Keyboard (`Qt Virtual Keyboard` Return
   emits U+21B5, stripped/intercepted to navigate). Touch links work natively;
   touch scrolling is provided by a capture-phase `Gtk.GestureDrag` feeding
   `window.scrollBy` via WebKit JS; drag deltas are accumulated and flushed at
@@ -522,21 +522,21 @@ separate Debug submenu.
   (with a Go button and Back/Forward/Home actions). WebKit settings enable
   page cache/DNS prefetch and disable hyperlink auditing/fullscreen/media
   stream/WebRTC/offline app cache to trim overhead; theme polling stays at
-  1 s. Registers session D-Bus `org.nura.App.browser` at `/org/nura/App`:
+  1 s. Registers session D-Bus `org.vixen.App.browser` at `/org/vixen/App`:
   `BackMode`/`CanGoBack`/`GoBack` walk WebKit history before shell Back exits
   to Home (home start page is a real file URL in history); `CloseApp=false`.
   WebKit uses a mobile Android-style user agent and `WebKitWebView` zoom level
   `1.6` (≈450 CSS px phone viewport), so responsive sites serve their mobile
   layouts with comfortably larger text/touch targets. Sources in
-  `/opt/nura-qt/src/browser/`.
+  `/opt/vixen-qt/src/browser/`.
 
 ## 8. Adding a new app
 
-1. Add executable/QML under `/opt/nura-qt/apps/` (build with Qt6 Quick + Wayland
+1. Add executable/QML under `/opt/vixen-qt/apps/` (build with Qt6 Quick + Wayland
    client; GPU env comes from shell launcher).
 2. Add a `ListElement` tile in `shell.qml` with `appId` and command.
 3. If the app needs back override/backgrounding, implement
-   `org.nura.App.<appId>` at `/org/nura/App` (see musicbackend.cpp
+   `org.vixen.App.<appId>` at `/org/vixen/App` (see musicbackend.cpp
    `MusicMprisObject` handler for a `QDBusVirtualObject` example).
 4. Ensure it creates an XDG toplevel (Qt Wayland platform does) and handles
    touch/pointer; compositor auto-focuses new surfaces.

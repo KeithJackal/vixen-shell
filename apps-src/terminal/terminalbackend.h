@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QVector>
-#include "nura-theme.h"
+#include "vixen-theme.h"
 
 class QFileSystemWatcher;
 class QSettings;
@@ -221,5 +221,5 @@ private:
 
     QSettings *m_themeSettings = nullptr;
     QFileSystemWatcher *m_themeWatcher = nullptr;
-    NuraTheme m_theme;
+    VixenTheme m_theme;
 };

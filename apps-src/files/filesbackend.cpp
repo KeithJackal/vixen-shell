@@ -68,7 +68,7 @@ QString safeFilePath(const QString &dir, const QString &name)
 }
 
 /*
- * Generic app-control D-Bus handler for org.nura.App.files. Replies immediately;
+ * Generic app-control D-Bus handler for org.vixen.App.files. Replies immediately;
  * navigation for GoBack is queued so the compositor's chevron animation is not
  * stalled (same pattern as Music).
  */
@@ -85,7 +85,7 @@ public:
         const QString iface = message.interface();
         const QString member = message.member();
         QDBusMessage reply = message.createReply();
-        if (iface == QStringLiteral("org.nura.App")) {
+        if (iface == QStringLiteral("org.vixen.App")) {
             if (member == QStringLiteral("BackMode")) {
                 reply.setArguments(QVariantList() << m_backend->backMode());
                 connection.send(reply);
@@ -123,8 +123,8 @@ private:
 FilesBackend::FilesBackend(QObject *parent)
     : QObject(parent)
 {
-    m_settings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-files"), this);
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_settings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-files"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString themeDir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(themeDir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -143,8 +143,8 @@ FilesBackend::FilesBackend(QObject *parent)
     m_control = new FilesControlObject(this, this);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
-        bus.registerService(QStringLiteral("org.nura.App.files"));
-        bus.registerVirtualObject(QStringLiteral("/org/nura/App"),
+        bus.registerService(QStringLiteral("org.vixen.App.files"));
+        bus.registerVirtualObject(QStringLiteral("/org/vixen/App"),
                                   m_control, QDBusConnection::SingleNode);
     }
     if (!openDefaultStorage())
@@ -156,8 +156,8 @@ FilesBackend::~FilesBackend()
     if (m_control) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
-            bus.unregisterObject(QStringLiteral("/org/nura/App"));
-            bus.unregisterService(QStringLiteral("org.nura.App.files"));
+            bus.unregisterObject(QStringLiteral("/org/vixen/App"));
+            bus.unregisterService(QStringLiteral("org.vixen.App.files"));
         }
     }
 }
@@ -706,7 +706,7 @@ void FilesBackend::loadTheme()
     m_themeSettings->sync();
     const QString rawAccent = m_themeSettings->value(QStringLiteral("accent"), QStringLiteral("orange")).toString();
     const QString rawBackground = m_themeSettings->value(QStringLiteral("background"), QStringLiteral("accent")).toString();
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.light != m_theme.light ||
@@ -766,9 +766,9 @@ void FilesBackend::playSelectedInMusic()
         return;
     }
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.nura.Shell"),
-        QStringLiteral("/org/nura/Shell"),
-        QStringLiteral("org.nura.Shell"),
+        QStringLiteral("org.vixen.Shell"),
+        QStringLiteral("/org/vixen/Shell"),
+        QStringLiteral("org.vixen.Shell"),
         QStringLiteral("PlayMusicFolder"));
     msg.setArguments(QVariantList() << folder);
     const QDBusMessage reply = bus.call(msg, QDBus::Block, 1200);

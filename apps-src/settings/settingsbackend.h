@@ -6,8 +6,8 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
-#include "nura-theme.h"
-#include "nura-paths.h"
+#include "vixen-theme.h"
+#include "vixen-paths.h"
 
 class QFileSystemWatcher;
 class QImage;
@@ -19,10 +19,10 @@ class QDBusError;
 /*
  * SettingsBackend — Qt/QML backend for the Settings app.
  *
- * Controls existing hardware/software through the shell's org.nura.Shell
+ * Controls existing hardware/software through the shell's org.vixen.Shell
  * D-Bus service (single owner for brightness, idle timeout and radios), polls
  * battery/display/radio state for display, persists theme choices in
- * QSettings Nura/nura-settings, and manages WiFi (NetworkManager) and
+ * QSettings Vixen/vixen-settings, and manages WiFi (NetworkManager) and
  * Bluetooth (BlueZ over the system bus) connections.
  */
 class SettingsBackend : public QObject
@@ -108,7 +108,7 @@ public:
     explicit SettingsBackend(QObject *parent = nullptr);
     ~SettingsBackend() override;
 
-    QString dataDirUrl() const { return NuraPaths::dataDirUrl(); }
+    QString dataDirUrl() const { return VixenPaths::dataDirUrl(); }
     bool wifiAvailable() const { return m_wifiAvailable; }
     bool wifiEnabled() const { return m_wifiEnabled; }
     bool bluetoothAvailable() const { return m_bluetoothAvailable; }
@@ -314,7 +314,7 @@ private:
     double m_batteryTempC = 0.0;
     double m_batteryVoltageV = 0.0;
     double m_batteryCurrentMa = 0.0;
-    NuraTheme m_theme;
+    VixenTheme m_theme;
     QString m_accentBackgroundColor = QStringLiteral("#17110c");
     QString m_lightBackgroundColor = QStringLiteral("#fcf1e8");
     QString m_wallpaper = QStringLiteral("none");

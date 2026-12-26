@@ -39,24 +39,24 @@
 namespace {
 
 namespace {
-QString nuraConfigDir()
+QString vixenConfigDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-           + QStringLiteral("/Nura");
+           + QStringLiteral("/Vixen");
 }
-QString nuraDebugDir()
+QString vixenDebugDir()
 {
-    return NuraPaths::debugDir();
+    return VixenPaths::debugDir();
 }
-QString nuraDebugPath(const QString &name)
+QString vixenDebugPath(const QString &name)
 {
-    return QDir(nuraDebugDir()).filePath(name);
+    return QDir(vixenDebugDir()).filePath(name);
 }
 } // namespace
 
 constexpr int kMaxWifiNetworks = 20;
 const QString kBluezService = QStringLiteral("org.bluez");
-const QString kBluezAgentPath = QStringLiteral("/org/nura/bluezagent");
+const QString kBluezAgentPath = QStringLiteral("/org/vixen/bluezagent");
 
 bool networkManagerWirelessEnabled(bool *ok)
 {
@@ -99,7 +99,7 @@ QString resolveWallpaperSource(const QString &value)
         static const QRegularExpression safeName(QStringLiteral("^[A-Za-z0-9_-]+$"));
         if (!safeName.match(v).hasMatch())
             return QString();
-        path = NuraPaths::dataPath(QStringLiteral("wallpapers/") + v + QStringLiteral(".svg"));
+        path = VixenPaths::dataPath(QStringLiteral("wallpapers/") + v + QStringLiteral(".svg"));
     }
     const QFileInfo info(path);
     if (!info.exists() || !info.isFile())
@@ -160,10 +160,10 @@ QString bluetoothKind(const QString &icon)
     return QStringLiteral("Device");
 }
 
-class NuraBtAgent : public QDBusVirtualObject
+class VixenBtAgent : public QDBusVirtualObject
 {
 public:
-    explicit NuraBtAgent(QObject *parent = nullptr) : QDBusVirtualObject(parent) {}
+    explicit VixenBtAgent(QObject *parent = nullptr) : QDBusVirtualObject(parent) {}
 
     QString introspect(const QString &) const override
     {
@@ -219,7 +219,7 @@ public:
 } // namespace
 
 /*
- * Per-app control endpoint (org.nura.App.settings at /org/nura/App) so the
+ * Per-app control endpoint (org.vixen.App.settings at /org/vixen/App) so the
  * shell back gesture/status-bar Back closes the Debug submenu before leaving
  * the Settings app. Mirrors the Files/Music control pattern.
  */
@@ -236,7 +236,7 @@ public:
         const QString iface = message.interface();
         const QString member = message.member();
         QDBusMessage reply = message.createReply();
-        if (iface == QStringLiteral("org.nura.App")) {
+        if (iface == QStringLiteral("org.vixen.App")) {
             if (member == QStringLiteral("BackMode")) {
                 reply.setArguments(QVariantList() << m_backend->backMode());
                 connection.send(reply);
@@ -273,7 +273,7 @@ private:
 SettingsBackend::SettingsBackend(QObject *parent)
     : QObject(parent)
 {
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString dir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(dir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -290,12 +290,12 @@ SettingsBackend::SettingsBackend(QObject *parent)
     refreshWifiProfiles();
 
     loadAboutInfo();
-    QDir().mkpath(nuraDebugDir());
+    QDir().mkpath(vixenDebugDir());
     m_appControl = new SettingsControlObject(this, this);
     QDBusConnection sessionBus = QDBusConnection::sessionBus();
     if (sessionBus.isConnected()) {
-        sessionBus.registerService(QStringLiteral("org.nura.App.settings"));
-        sessionBus.registerVirtualObject(QStringLiteral("/org/nura/App"),
+        sessionBus.registerService(QStringLiteral("org.vixen.App.settings"));
+        sessionBus.registerVirtualObject(QStringLiteral("/org/vixen/App"),
                                          m_appControl, QDBusConnection::SingleNode);
     }
     refreshDebugState();
@@ -311,8 +311,8 @@ SettingsBackend::~SettingsBackend()
     if (m_appControl) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
-            bus.unregisterObject(QStringLiteral("/org/nura/App"));
-            bus.unregisterService(QStringLiteral("org.nura.App.settings"));
+            bus.unregisterObject(QStringLiteral("/org/vixen/App"));
+            bus.unregisterService(QStringLiteral("org.vixen.App.settings"));
         }
     }
     cleanupWallpaperCropPreview();
@@ -334,9 +334,9 @@ void SettingsBackend::loadTheme()
     const QString rawWallpaper = m_themeSettings->value(QStringLiteral("wallpaper"), QStringLiteral("none")).toString().trimmed();
     const QString wallpaper = rawWallpaper.isEmpty() ? QStringLiteral("none") : rawWallpaper;
     const QString wallpaperSource = resolveWallpaperSource(wallpaper);
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
-    const QString accentBackground = nuraAccentBackgroundColorFor(theme.accentName);
-    const QString lightBackground = nuraLightBackgroundColorFor(theme.accentName);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
+    const QString accentBackground = vixenAccentBackgroundColorFor(theme.accentName);
+    const QString lightBackground = vixenLightBackgroundColorFor(theme.accentName);
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.accentColor != m_theme.accentColor ||
@@ -361,9 +361,9 @@ bool SettingsBackend::callShell(const QString &method, const QVariantList &args,
         return false;
     }
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.nura.Shell"),
-        QStringLiteral("/org/nura/Shell"),
-        QStringLiteral("org.nura.Shell"),
+        QStringLiteral("org.vixen.Shell"),
+        QStringLiteral("/org/vixen/Shell"),
+        QStringLiteral("org.vixen.Shell"),
         method);
     msg.setArguments(args);
     const QDBusMessage reply = bus.call(msg, QDBus::Block, 1500);
@@ -392,7 +392,7 @@ void SettingsBackend::clearNotice()
 bool SettingsBackend::runDebugCtl(const QStringList &args, QString *error)
 {
     QProcess p;
-    p.start(QStringLiteral("/usr/local/sbin/nura-debugctl"), args);
+    p.start(QStringLiteral("/usr/local/sbin/vixen-debugctl"), args);
     if (!p.waitForStarted(1200)) {
         if (error)
             *error = QStringLiteral("helper failed to start");
@@ -587,12 +587,12 @@ void SettingsBackend::loadAboutInfo()
 void SettingsBackend::refreshDebugState()
 {
     const bool small = readTextFile(QStringLiteral("/sys/devices/system/cpu/cpu0/online")) == QStringLiteral("1");
-    const bool maxBright = QFile::exists(nuraDebugPath(QStringLiteral("max-brightness")));
-    const bool maxClock = QFile::exists(nuraDebugPath(QStringLiteral("max-clock")));
+    const bool maxBright = QFile::exists(vixenDebugPath(QStringLiteral("max-brightness")));
+    const bool maxClock = QFile::exists(vixenDebugPath(QStringLiteral("max-clock")));
     const bool usbData = readTextFile(QStringLiteral("/sys/class/android_usb/android0/enable")) == QStringLiteral("0");
-    const bool usbCharging = QFile::exists(nuraDebugPath(QStringLiteral("usb-charging-disabled")));
-    const bool usbNetOff = QFile::exists(nuraDebugPath(QStringLiteral("usb-network-disabled")));
-    QSettings shellSettings(QStringLiteral("Nura"), QStringLiteral("nura-shell"));
+    const bool usbCharging = QFile::exists(vixenDebugPath(QStringLiteral("usb-charging-disabled")));
+    const bool usbNetOff = QFile::exists(vixenDebugPath(QStringLiteral("usb-network-disabled")));
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     shellSettings.sync();
     const bool bootLogs = shellSettings.value(QStringLiteral("bootLogs"), false).toBool();
     if (small == m_debugSmallCores &&
@@ -1209,7 +1209,7 @@ void SettingsBackend::ensureBluetoothAgent()
         return;
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!m_btAgent) {
-        m_btAgent = new NuraBtAgent(this);
+        m_btAgent = new VixenBtAgent(this);
         if (!bus.registerVirtualObject(kBluezAgentPath, m_btAgent,
                                        QDBusConnection::SingleNode)) {
             qWarning("Settings: could not register BlueZ agent object");
@@ -1630,7 +1630,7 @@ void SettingsBackend::poll()
         emit batteryChanged();
     }
 
-    // Display brightness (sysfs, written by NuraSystem via shell D-Bus).
+    // Display brightness (sysfs, written by VixenSystem via shell D-Bus).
     const int raw = readTextFile(QStringLiteral("/sys/class/leds/lcd-backlight/brightness")).toInt();
     const int maxv = readTextFile(QStringLiteral("/sys/class/leds/lcd-backlight/max_brightness")).toInt();
     if (maxv > 0) {
@@ -1641,8 +1641,8 @@ void SettingsBackend::poll()
         }
     }
 
-    // Idle timeout persisted by NuraSystem in Nura/nura-shell.
-    QSettings shellSettings(QStringLiteral("Nura"), QStringLiteral("nura-shell"));
+    // Idle timeout persisted by VixenSystem in Vixen/vixen-shell.
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     const int timeout = qBound(0, shellSettings.value(QStringLiteral("idleTimeoutSeconds"), 60).toInt(), 3600);
     if (timeout != m_idleTimeoutSeconds) {
         m_idleTimeoutSeconds = timeout;
@@ -1788,11 +1788,11 @@ void SettingsBackend::setBackground(const QString &name)
 
 void SettingsBackend::applyTheme(const QString &accent, const QString &background)
 {
-    const QString cleanAccent = nuraNormalizeAccent(accent);
-    const QString cleanBackground = nuraNormalizeBackground(background);
-    const QString storedAccent = nuraNormalizeAccent(
+    const QString cleanAccent = vixenNormalizeAccent(accent);
+    const QString cleanBackground = vixenNormalizeBackground(background);
+    const QString storedAccent = vixenNormalizeAccent(
         m_themeSettings->value(QStringLiteral("accent"), QStringLiteral("orange")).toString());
-    const QString storedBackground = nuraNormalizeBackground(
+    const QString storedBackground = vixenNormalizeBackground(
         m_themeSettings->value(QStringLiteral("background"), QStringLiteral("accent")).toString());
     const bool changed = cleanAccent != storedAccent || cleanBackground != storedBackground ||
                          cleanAccent != m_theme.accentName || cleanBackground != m_theme.backgroundName;
@@ -1801,9 +1801,9 @@ void SettingsBackend::applyTheme(const QString &accent, const QString &backgroun
     m_themeSettings->setValue(QStringLiteral("accent"), cleanAccent);
     m_themeSettings->setValue(QStringLiteral("background"), cleanBackground);
     m_themeSettings->sync();
-    m_theme = nuraMakeTheme(cleanAccent, cleanBackground);
-    m_accentBackgroundColor = nuraAccentBackgroundColorFor(cleanAccent);
-    m_lightBackgroundColor = nuraLightBackgroundColorFor(cleanAccent);
+    m_theme = vixenMakeTheme(cleanAccent, cleanBackground);
+    m_accentBackgroundColor = vixenAccentBackgroundColorFor(cleanAccent);
+    m_lightBackgroundColor = vixenLightBackgroundColorFor(cleanAccent);
     emit themeChanged();
 }
 
@@ -1871,7 +1871,7 @@ QString SettingsBackend::defaultWallpaperBrowsePath() const
 
 void SettingsBackend::refreshSavedWallpapers()
 {
-    const QString dirPath = nuraConfigDir() + QStringLiteral("/wallpapers");
+    const QString dirPath = vixenConfigDir() + QStringLiteral("/wallpapers");
     QVariantList list;
     const QFileInfoList files = QDir(dirPath).entryInfoList(
         QStringList() << QStringLiteral("wallpaper-*.png"),
@@ -1897,7 +1897,7 @@ QString SettingsBackend::saveCustomWallpaper(const QImage &image)
         return QString();
     const QImage output = image.scaled(720, 1280, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                                .convertToFormat(QImage::Format_RGB32);
-    const QString dirPath = nuraConfigDir() + QStringLiteral("/wallpapers");
+    const QString dirPath = vixenConfigDir() + QStringLiteral("/wallpapers");
     if (!QDir().mkpath(dirPath))
         return QString();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
@@ -1973,7 +1973,7 @@ void SettingsBackend::cleanupWallpaperCropPreview()
         m_wallpaperCropPreviewPath.clear();
     }
     const QFileInfoList stale = QDir(QDir::tempPath()).entryInfoList(
-        QStringList() << QStringLiteral("nura-wallpaper-crop-*.png"), QDir::Files);
+        QStringList() << QStringLiteral("vixen-wallpaper-crop-*.png"), QDir::Files);
     for (const QFileInfo &fi : stale)
         QFile::remove(fi.absoluteFilePath());
 }
@@ -2016,7 +2016,7 @@ bool SettingsBackend::startWallpaperCrop(const QString &path)
     const int maxSide = 1280;
     if (preview.width() > maxSide || preview.height() > maxSide)
         preview = preview.scaled(maxSide, maxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    const QString previewPath = QStringLiteral("/tmp/nura-wallpaper-crop-%1.png")
+    const QString previewPath = QStringLiteral("/tmp/vixen-wallpaper-crop-%1.png")
                                     .arg(QDateTime::currentMSecsSinceEpoch());
     if (!preview.save(previewPath, "PNG")) {
         showNotice(QStringLiteral("Cannot prepare image crop"));

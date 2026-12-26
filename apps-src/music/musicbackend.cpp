@@ -7,8 +7,8 @@
  *    under common mount points; folders are counted/cached and direct audio
  *    files become a playlist queue sorted by filename.
  *  - Tags/album art are read with TagLib (legacy CP1251 mojibake repaired) and
- *    extracted embedded pictures cached under <home>/.cache/nura-music/art.
- *  - D-Bus virtual objects implement MPRIS and org.nura.App.music in
+ *    extracted embedded pictures cached under <home>/.cache/vixen-music/art.
+ *  - D-Bus virtual objects implement MPRIS and org.vixen.App.music in
  *    MusicMprisObject::handleMessage(); replies for GoBack are sent before the
  *    queued folder navigation so the shell gesture animation is not blocked.
  */
@@ -46,7 +46,7 @@ const QStringList kAudioExtensions = {
 
 /*
  * Single virtual D-Bus object class shared by the MPRIS path and the
- * org.nura.App path; it dispatches by message interface/member and replies via
+ * org.vixen.App path; it dispatches by message interface/member and replies via
  * the same session-bus connection.
  */
 class MusicMprisObject : public QDBusVirtualObject
@@ -118,7 +118,7 @@ public:
             return true;
         }
 
-        if (iface == QStringLiteral("org.nura.App")) {
+        if (iface == QStringLiteral("org.vixen.App")) {
             if (member == QStringLiteral("BackMode")) {
                 int mode = 0;
                 if (!m_backend->libraryOpen())
@@ -366,7 +366,7 @@ QString MusicBackend::extractEmbeddedArt(const QString &filePath)
                                                                  : QStringLiteral("jpg");
 
     QFileInfo fi(filePath);
-    const QString cacheDir = QDir::homePath() + QStringLiteral("/.cache/nura-music/art");
+    const QString cacheDir = QDir::homePath() + QStringLiteral("/.cache/vixen-music/art");
     QDir().mkpath(cacheDir);
     const QString key = fi.absoluteFilePath() + QStringLiteral(":") +
                         QString::number(fi.size()) + QStringLiteral(":") +
@@ -498,7 +498,7 @@ void MusicBackend::collectRoots()
     m_roots.clear();
     // Optional explicit root list (colon-separated). Used by host/AppImage runs
     // so they do not scan embedded mount trees such as /mnt or /run/media.
-    const QString envDirs = qEnvironmentVariable("NURA_MUSIC_DIRS");
+    const QString envDirs = qEnvironmentVariable("VIXEN_MUSIC_DIRS");
     if (!envDirs.isEmpty()) {
         const QStringList parts = envDirs.split(QLatin1Char(':'), Qt::SkipEmptyParts);
         for (const QString &p : parts) {
@@ -543,7 +543,7 @@ MusicBackend::MusicBackend(QObject *parent)
 {
     gst_init(nullptr, nullptr);
 
-    m_playbin = gst_element_factory_make("playbin", "nura-music-playbin");
+    m_playbin = gst_element_factory_make("playbin", "vixen-music-playbin");
     if (m_playbin) {
         GstElement *sink = gst_element_factory_make("pipewiresink", nullptr);
         if (!sink)
@@ -557,8 +557,8 @@ MusicBackend::MusicBackend(QObject *parent)
         m_errorString = QStringLiteral("GStreamer playbin not available");
     }
 
-    m_settings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-music"), this);
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_settings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-music"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString themeDir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(themeDir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -574,11 +574,11 @@ MusicBackend::MusicBackend(QObject *parent)
     m_control = new MusicMprisObject(this, this);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
-        bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.nura"));
-        bus.registerService(QStringLiteral("org.nura.App.music"));
+        bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.vixen"));
+        bus.registerService(QStringLiteral("org.vixen.App.music"));
         bus.registerVirtualObject(QStringLiteral("/org/mpris/MediaPlayer2"),
                                   m_mpris, QDBusConnection::SingleNode);
-        bus.registerVirtualObject(QStringLiteral("/org/nura/App"),
+        bus.registerVirtualObject(QStringLiteral("/org/vixen/App"),
                                   m_control, QDBusConnection::SingleNode);
     }
 
@@ -594,9 +594,9 @@ MusicBackend::~MusicBackend()
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
             bus.unregisterObject(QStringLiteral("/org/mpris/MediaPlayer2"));
-            bus.unregisterObject(QStringLiteral("/org/nura/App"));
-            bus.unregisterService(QStringLiteral("org.nura.App.music"));
-            bus.unregisterService(QStringLiteral("org.mpris.MediaPlayer2.nura"));
+            bus.unregisterObject(QStringLiteral("/org/vixen/App"));
+            bus.unregisterService(QStringLiteral("org.vixen.App.music"));
+            bus.unregisterService(QStringLiteral("org.mpris.MediaPlayer2.vixen"));
         }
     }
     if (m_playbin)
@@ -1085,7 +1085,7 @@ void MusicBackend::loadTheme()
     m_themeSettings->sync();
     const QString rawAccent = m_themeSettings->value(QStringLiteral("accent"), QStringLiteral("orange")).toString();
     const QString rawBackground = m_themeSettings->value(QStringLiteral("background"), QStringLiteral("accent")).toString();
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.light != m_theme.light ||
@@ -1199,7 +1199,7 @@ QVariantMap MusicBackend::mprisMetadata() const
     QVariantMap m;
     if (m_currentIndex >= 0 && m_currentIndex < m_tracks.size()) {
         m.insert(QStringLiteral("mpris:trackid"),
-                 QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/nura/Music/track/%1").arg(m_currentIndex))));
+                 QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/vixen/Music/track/%1").arg(m_currentIndex))));
         m.insert(QStringLiteral("mpris:length"), qint64(m_durationMs) * 1000);
         m.insert(QStringLiteral("xesam:title"), m_currentTitle);
         m.insert(QStringLiteral("xesam:album"), m_currentAlbum);
@@ -1207,7 +1207,7 @@ QVariantMap MusicBackend::mprisMetadata() const
         m.insert(QStringLiteral("xesam:url"), QUrl::fromLocalFile(m_tracks.at(m_currentIndex).path).toString());
     } else {
         m.insert(QStringLiteral("mpris:trackid"),
-                 QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/nura/Music/track/none"))));
+                 QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/vixen/Music/track/none"))));
     }
     return m;
 }
@@ -1228,8 +1228,8 @@ QVariant MusicBackend::mprisProperty(const QString &iface, const QString &name) 
         if (name == QStringLiteral("Rate") || name == QStringLiteral("MinimumRate") || name == QStringLiteral("MaximumRate"))
             return 1.0;
     } else if (iface == QStringLiteral("org.mpris.MediaPlayer2")) {
-        if (name == QStringLiteral("Identity")) return QStringLiteral("Nura Music");
-        if (name == QStringLiteral("DesktopEntry")) return QStringLiteral("nura-music");
+        if (name == QStringLiteral("Identity")) return QStringLiteral("Vixen Music");
+        if (name == QStringLiteral("DesktopEntry")) return QStringLiteral("vixen-music");
         if (name == QStringLiteral("CanQuit")) return true;
         if (name == QStringLiteral("CanRaise")) return true;
         if (name == QStringLiteral("HasTrackList")) return false;

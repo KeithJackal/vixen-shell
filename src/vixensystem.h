@@ -2,18 +2,18 @@
 #pragma once
 
 /*
- * NuraSystem — Qt/QML backend for the Vixen shell.
+ * VixenSystem — Qt/QML backend for the Vixen shell.
  *
  * Owns system polling (battery, PipeWire volume, ACCDET headphones, WiFi/BT,
- * backlight), app process lifecycle and the generic org.nura.App D-Bus control
+ * backlight), app process lifecycle and the generic org.vixen.App D-Bus control
  * protocol, hardware key handling (volume/media/power), and power/idle state.
  *
- * Exposed to QML as the context property `NuraSystem`. The shell is designed
+ * Exposed to QML as the context property `VixenSystem`. The shell is designed
  * to run both on the Meizu/YMP-A1 target (MTK backlight, ACCDET, BlueZ,
  * NetworkManager, WirePlumber, libhybris/Mali app environment) and on generic
  * Linux systems where unavailable hardware/tools degrade to neutral values.
  *
- * Paths and environment adaptation are centralised in nura-paths.h; hardware
+ * Paths and environment adaptation are centralised in vixen-paths.h; hardware
  * sysfs lookups prefer the YMP-A1 nodes and fall back to standard Linux
  * backlight/power-supply interfaces when present.
  *
@@ -26,13 +26,13 @@
 #include <QString>
 #include <QTimer>
 #include <QVariant>
-#include "nura-theme.h"
-#include "nura-paths.h"
+#include "vixen-theme.h"
+#include "vixen-paths.h"
 
 class QDBusVirtualObject;
 class QFileSystemWatcher;
 
-class NuraSystem : public QObject
+class VixenSystem : public QObject
 {
     Q_OBJECT
     // Polled system state + app/power state, bound by shell.qml.
@@ -48,7 +48,7 @@ class NuraSystem : public QObject
     Q_PROPERTY(QString hostname READ hostname CONSTANT)
     Q_PROPERTY(QString buildVersion READ buildVersion CONSTANT)
     // Resolved runtime asset directory (shell.qml, icons, wallpapers, apps)
-    // and its file:// URL form for QML Image sources. See nura-paths.h.
+    // and its file:// URL form for QML Image sources. See vixen-paths.h.
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QString dataDirUrl READ dataDirUrl CONSTANT)
     Q_PROPERTY(bool appRunning READ appRunning NOTIFY appStateChanged)
@@ -80,8 +80,8 @@ class NuraSystem : public QObject
     Q_PROPERTY(bool bootLogs READ bootLogs NOTIFY bootLogsChanged)
 
 public:
-    explicit NuraSystem(QObject *parent = nullptr);
-    ~NuraSystem() override;
+    explicit VixenSystem(QObject *parent = nullptr);
+    ~VixenSystem() override;
 
     int batteryPercent() const { return m_batteryPercent; }
     QString batteryStatus() const { return m_batteryStatus; }
@@ -94,8 +94,8 @@ public:
     int brightnessPercent() const { return m_brightnessPercent; }
     QString hostname() const { return m_hostname; }
     QString buildVersion() const { return m_buildVersion; }
-    QString dataDir() const { return NuraPaths::dataDir(); }
-    QString dataDirUrl() const { return NuraPaths::dataDirUrl(); }
+    QString dataDir() const { return VixenPaths::dataDir(); }
+    QString dataDirUrl() const { return VixenPaths::dataDirUrl(); }
     bool appRunning() const;
     QString currentAppId() const { return m_currentAppId; }
     bool screenOn() const { return m_screenOn; }
@@ -139,8 +139,8 @@ public:
     Q_INVOKABLE void mediaPlayPause();
     Q_INVOKABLE void mediaNext();
 
-    // --- Foreground app lifecycle (org.nura.App.<id> protocol) -----------
-    // commandLine may contain "/opt/nura-qt/..." paths; launchApp() rewrites
+    // --- Foreground app lifecycle (org.vixen.App.<id> protocol) -----------
+    // commandLine may contain "/opt/vixen-qt/..." paths; launchApp() rewrites
     // that prefix to the resolved dataDir so standalone installs work too.
     Q_INVOKABLE bool launchApp(const QString &id, const QString &commandLine);
     void playMusicFolder(const QString &folder);
@@ -197,7 +197,7 @@ private:
     void pollBrightness();
     // Media hardware buttons -> first org.mpris.MediaPlayer2.* service.
     void sendMprisCommand(const QString &method);
-    // Generic per-app D-Bus control: org.nura.App.<id> at /org/nura/App.
+    // Generic per-app D-Bus control: org.vixen.App.<id> at /org/vixen/App.
     bool callAppControl(const QString &id, const QString &method, QVariant *result = nullptr);
     void sendAppControl(const QString &id, const QString &method);
     void sendAppControlArg(const QString &id, const QString &method, const QVariant &arg);
@@ -272,7 +272,7 @@ private:
     bool m_mprisServicePresent = true;
     QTimer *m_nowPlayingTimer = nullptr;
     class QDBusServiceWatcher *m_mprisWatcher = nullptr;
-    NuraTheme m_theme;
+    VixenTheme m_theme;
     QString m_wallpaper = QStringLiteral("none");
     QString m_wallpaperSource;
     bool m_bootLogs = false;

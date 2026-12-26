@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 /*
- * Settings app UI (org.nura.App.settings).
+ * Settings app UI (org.vixen.App.settings).
  *
  * Sections: Wireless (hardware availability + radio switches), Display
  * (brightness + idle timeout), Battery (telemetry) and Theme (accent color +
  * background shade + Home/lock-screen wallpaper). Theme writes QSettings
- * Nura/nura-settings; shell and apps watch that file for live updates.
+ * Vixen/vixen-settings; shell and apps watch that file for live updates.
  */
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
-import "../qml/NuraMotion.js" as NuraMotion
+import "../qml/VixenMotion.js" as VixenMotion
 
 Window {
     id: root
@@ -113,7 +113,7 @@ Window {
             property: "mainPageOpacity"
             from: 1
             to: 0
-            duration: NuraMotion.contextPreviousFadeDuration
+            duration: VixenMotion.contextPreviousFadeDuration
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
@@ -121,7 +121,7 @@ Window {
             property: "debugPageOffsetX"
             from: root.width
             to: 0
-            duration: NuraMotion.contextForwardDuration
+            duration: VixenMotion.contextForwardDuration
             easing.type: Easing.OutCubic
         }
     }
@@ -183,9 +183,9 @@ Window {
 
     function debugConfirmText() {
         if (debugConfirmAction === "xfce")
-            return "Stop the custom Nura shell and launch the XFCE desktop. Reboot the device to return to the stock Nura shell."
+            return "Stop the custom Vixen shell and launch the XFCE desktop. Reboot the device to return to the stock Vixen shell."
         if (debugConfirmAction === "softreboot")
-            return "Restart the Nura shell session and replay the boot animation without rebooting the operating system?"
+            return "Restart the Vixen shell session and replay the boot animation without rebooting the operating system?"
         return "Restart the device now? Debug test toggles will be reset."
     }
 
@@ -2255,7 +2255,7 @@ Window {
                     }
                     Text {
                         width: parent.width
-                        text: "Reboot the device to return to the Nura shell"
+                        text: "Reboot the device to return to the Vixen shell"
                         color: root.textMutedColor
                         font.pixelSize: 16
                         elide: Text.ElideRight

@@ -25,11 +25,11 @@ stay in one tree with no device-only fork.
   power menu, Quick Settings, virtual keyboard, volume/media OSDs and
   gesture-driven app switching.
 - Theme engine with six accents (orange, blue, green, violet, pink, red) and
-  accent/black/light background modes; shared `NuraTheme` palette consumed by
+  accent/black/light background modes; shared `VixenTheme` palette consumed by
   every shell surface.
-- Foreground Wayland app lifecycle with the `org.nura.App.<id>` D-Bus control
-  protocol and `org.nura.Shell` service (documented in `docs/APPS.md`).
-- Hardware-aware `NuraSystem` backend:
+- Foreground Wayland app lifecycle with the `org.vixen.App.<id>` D-Bus control
+  protocol and `org.vixen.Shell` service (documented in `docs/APPS.md`).
+- Hardware-aware `VixenSystem` backend:
   - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
     detection, sysfs battery/charging, libhybris/Mali client environment,
     Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
@@ -45,7 +45,7 @@ stay in one tree with no device-only fork.
   Settings wallpaper/theme assets and Browser settings follow the same
   portable fallback paths as the shell.
 - Additional compatible app binaries dropped into `<data-dir>/apps/` are
-  launched with the historical `/opt/nura-qt/apps/...` command lines rewritten
+  launched with the historical `/opt/vixen-qt/apps/...` command lines rewritten
   to the resolved data directory automatically.
 
 ## Screenshots
@@ -69,16 +69,16 @@ Browser                    |  Notes                    |  Terminal
 
 | Path | Purpose |
 | --- | --- |
-| `src/main.cpp` | Native entry point: QQuickWindow setup, NuraSystem context object, QML loading, optional raw framebuffer splash hold. |
-| `src/nurasystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
-| `src/nura-paths.h` | Documented runtime path resolution (device `/opt/nura-qt` or standalone prefix; runtime/log/debug fallbacks). |
-| `src/nura-theme.h` | Shared Vixen color/theme derivation functions. |
+| `src/main.cpp` | Native entry point: QQuickWindow setup, VixenSystem context object, QML loading, optional raw framebuffer splash hold. |
+| `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
+| `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
+| `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
 | `src/shell-identity.h` | Shell name/version (`Vixen 1.4.0`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
-| `qml/NuraMotion.js`, `qml/NuraContextTransition.qml` | Shared motion contract and context-menu transition helper. |
+| `qml/VixenMotion.js`, `qml/VixenContextTransition.qml` | Shared motion contract and context-menu transition helper. |
 | `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
 | `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
-| `qml/QtQuick/VirtualKeyboard/Styles/nura/` | Custom Nura virtual-keyboard style (themed live). |
+| `qml/QtQuick/VirtualKeyboard/Styles/vixen/` | Custom Vixen virtual-keyboard style (themed live). |
 | `assets/icons/` | SVG icon set, including light-theme accent variants. |
 | `assets/wallpapers/` | Built-in SVG wallpapers. |
 | `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
@@ -123,10 +123,10 @@ Build for the Meizu/YMP-A1 target (AArch64):
 The script produces:
 
 ```text
-build/<arch>/moc_nurasystem.cpp      generated Qt meta-object source
-dist/<arch>/bin/nura-shell           shell executable
-dist/<arch>/share/nura-vixen/apps/   bundled app binaries + QML + Browser scripts
-dist/<arch>/share/nura-vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/)
+build/<arch>/moc_vixensystem.cpp      generated Qt meta-object source
+dist/<arch>/bin/vixen-shell           shell executable
+dist/<arch>/share/vixen/apps/   bundled app binaries + QML + Browser scripts
+dist/<arch>/share/vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/)
 ```
 
 `--clean` removes previous `build/<arch>` and `dist/<arch>` first;
@@ -137,13 +137,13 @@ dist/<arch>/share/nura-vixen/        staged runtime assets (shell.qml, qml/, ico
 `build.sh --arch aarch64` uses the project's existing `mali-build` Docker
 container when available (Alpine AArch64 musl cross compiler + Qt 6.12.1
 headers/libs and Wayland sysroot under `/build`). Override the container name
-with `NURA_BUILD_CONTAINER`. To use another cross toolchain without Docker:
+with `VIXEN_BUILD_CONTAINER`. To use another cross toolchain without Docker:
 
 ```sh
 AARCH64_CXX=aarch64-linux-gnu-g++ \
 AARCH64_QT_INCLUDE=/path/to/aarch64/qt6/include \
 AARCH64_QT_LIBDIR=/path/to/aarch64/qt6/lib \
-NURA_BUILD_CONTAINER=none ./build.sh --arch aarch64 --clean
+VIXEN_BUILD_CONTAINER=none ./build.sh --arch aarch64 --clean
 ```
 
 The script links the same Qt 6 modules as the device build
@@ -154,74 +154,74 @@ runtime; no separate device-only source tree is required.
 ### Deploying to the YMP-A1 device (existing workflow)
 
 The standalone tree is drop-in compatible with the device's current
-`/opt/nura-qt` layout: no session-script changes, version bump, or separate
+`/opt/vixen-qt` layout: no session-script changes, version bump, or separate
 device fork are needed. For a normal update:
 
 ```sh
 ./build.sh --arch aarch64
 # copy shell + bundled app binaries and QML/scripts to the device
-scp dist/aarch64/bin/nura-shell root@<device>:/opt/nura-qt/nura-shell.new
-scp dist/aarch64/share/nura-vixen/apps/nura-* root@<device>:/opt/nura-qt/apps/
-scp dist/aarch64/share/nura-vixen/apps/*.qml root@<device>:/opt/nura-qt/apps/
-scp src/main.cpp src/nurasystem.cpp src/nurasystem.h src/nura-paths.h \
-    src/nura-theme.h src/shell-identity.h root@<device>:/opt/nura-qt/src/
-scp qml/shell.qml root@<device>:/opt/nura-qt/shell.qml
-# then on device: chmod +x /opt/nura-qt/nura-shell.new &&
-#   mv /opt/nura-qt/nura-shell.new /opt/nura-qt/nura-shell
+scp dist/aarch64/bin/vixen-shell root@<device>:/opt/vixen-qt/vixen-shell.new
+scp dist/aarch64/share/vixen/apps/vixen-* root@<device>:/opt/vixen-qt/apps/
+scp dist/aarch64/share/vixen/apps/*.qml root@<device>:/opt/vixen-qt/apps/
+scp src/main.cpp src/vixensystem.cpp src/vixensystem.h src/vixen-paths.h \
+    src/vixen-theme.h src/shell-identity.h root@<device>:/opt/vixen-qt/src/
+scp qml/shell.qml root@<device>:/opt/vixen-qt/shell.qml
+# then on device: chmod +x /opt/vixen-qt/vixen-shell.new &&
+#   mv /opt/vixen-qt/vixen-shell.new /opt/vixen-qt/vixen-shell
 ```
 
-Copy `qml/QtQuick/VirtualKeyboard/Styles/nura/style.qml` and any changed
-icons/boot assets to the same relative paths under `/opt/nura-qt/` when those
+Copy `qml/QtQuick/VirtualKeyboard/Styles/vixen/style.qml` and any changed
+icons/boot assets to the same relative paths under `/opt/vixen-qt/` when those
 files are updated. The existing manual device compile command in
-`docs/BUILD.md` continues to work after adding `nura-paths.h` to
-`/opt/nura-qt/src/`; `NuraPaths` resolves `/opt/nura-qt` automatically.
+`docs/BUILD.md` continues to work after adding `vixen-paths.h` to
+`/opt/vixen-qt/src/`; `VixenPaths` resolves `/opt/vixen-qt` automatically.
 
 ## Running
 
 From the staged build tree:
 
 ```sh
-./dist/x86_64/bin/nura-shell
+./dist/x86_64/bin/vixen-shell
 # or on target:
-./dist/aarch64/bin/nura-shell
+./dist/aarch64/bin/vixen-shell
 ```
 
 `main.cpp` resolves the runtime data directory in this order (see
-`src/nura-paths.h`):
+`src/vixen-paths.h`):
 
-1. `NURA_DATA_DIR` environment variable if set.
-2. `<exe-dir>/../share/nura-vixen` when it contains `shell.qml` (staged
+1. `VIXEN_DATA_DIR` environment variable if set.
+2. `<exe-dir>/../share/vixen` when it contains `shell.qml` (staged
    standalone layout above).
-3. `/opt/nura-qt` when it contains `shell.qml` (YMP-A1 device layout; all
+3. `/opt/vixen-qt` when it contains `shell.qml` (YMP-A1 device layout; all
    existing session scripts and paths remain unchanged).
-4. Fallback relative `<exe-dir>/../share/nura-vixen`.
+4. Fallback relative `<exe-dir>/../share/vixen`.
 
-On the device the session script starts `/opt/nura-qt/nura-shell` with the
+On the device the session script starts `/opt/vixen-qt/vixen-shell` with the
 existing Qt EGLFS/libhybris environment, so deploying the AArch64 binary to
-`/opt/nura-qt/nura-shell` is identical to the existing workflow. On a desktop
+`/opt/vixen-qt/vixen-shell` is identical to the existing workflow. On a desktop
 choose an appropriate `QT_QPA_PLATFORM` for your session (for example
 `wayland`, `xcb`, `eglfs`, or `offscreen` for a headless smoke test). The shell
-creates the nested Wayland socket `wayland-nura` for its client apps, and the
+creates the nested Wayland socket `wayland-vixen` for its client apps, and the
 bundled apps are found automatically in `<data-dir>/apps/`.
 
 Optional environment overrides (useful for tests and desktop setups):
 
 | Variable | Effect |
 | --- | --- |
-| `NURA_DATA_DIR` | Explicit runtime asset directory. |
-| `NURA_SHELL_QML` | Load a specific `shell.qml` path during development. |
-| `NURA_DEBUG_DIR` | Debug marker directory (defaults to `/run/nura-debug` on device/root, runtime dir otherwise). |
-| `NURA_RUN_DIR` | State file directory for `nura-qt-backlight-saved`/`nura-qt-session-stop`. |
-| `NURA_LOG_DIR` | Per-app log directory (default `/var/log` on device, runtime logs dir otherwise). |
-| `NURA_BACKLIGHT_DIR` | Explicit backlight/LED sysfs directory. |
-| `NURA_BATTERY_DIR` | Explicit battery power-supply sysfs directory. |
-| `NURA_SETTINGS_CONF` | Config file used by `assets/boot/update-splash-links.sh`. |
+| `VIXEN_DATA_DIR` | Explicit runtime asset directory. |
+| `VIXEN_SHELL_QML` | Load a specific `shell.qml` path during development. |
+| `VIXEN_DEBUG_DIR` | Debug marker directory (defaults to `/run/vixen-debug` on device/root, runtime dir otherwise). |
+| `VIXEN_RUN_DIR` | State file directory for `vixen-qt-backlight-saved`/`vixen-qt-session-stop`. |
+| `VIXEN_LOG_DIR` | Per-app log directory (default `/var/log` on device, runtime logs dir otherwise). |
+| `VIXEN_BACKLIGHT_DIR` | Explicit backlight/LED sysfs directory. |
+| `VIXEN_BATTERY_DIR` | Explicit battery power-supply sysfs directory. |
+| `VIXEN_SETTINGS_CONF` | Config file used by `assets/boot/update-splash-links.sh`. |
 | `QSG_RENDER_LOOP` | Override the default `basic` render loop. |
-| `NURA_IDLE_TIMEOUT` | Override default idle timeout seconds on first run. |
+| `VIXEN_IDLE_TIMEOUT` | Override default idle timeout seconds on first run. |
 
-Settings are stored through `QSettings("Nura", "nura-shell")` and
-`QSettings("Nura", "nura-settings")` (on the device: `/root/.config/Nura/`;
-on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
+Settings are stored through `QSettings("Vixen", "vixen-shell")` and
+`QSettings("Vixen", "vixen-settings")` (on the device: `/root/.config/Vixen/`;
+on a desktop user session: `$XDG_CONFIG_HOME/Vixen/`).
 
 ## Hardware adaptation notes
 
@@ -241,8 +241,8 @@ on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
   user's home, Browser inherits the system GL stack).
 - **App compatibility:** the bundled apps (Music, Files, Settings, Terminal,
   Notes, Browser) are built/staged into `<data-dir>/apps/` (on device
-  `/opt/nura-qt/apps/`) and use the same portable data-dir resolution for QML
-  and assets. The `org.nura.App.<id>` D-Bus/`org.nura.Shell` contracts are
+  `/opt/vixen-qt/apps/`) and use the same portable data-dir resolution for QML
+  and assets. The `org.vixen.App.<id>` D-Bus/`org.vixen.Shell` contracts are
   unchanged; see `docs/APPS.md` and `apps/README.md`.
 
 ## Documentation and code comments
@@ -255,12 +255,12 @@ on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
 - [`docs/SESSION.md`](docs/SESSION.md) — startup scripts, supervisor, debug
   controls, boot splash, hardware paths.
 - [`docs/BUILD.md`](docs/BUILD.md) — cross-build environment and device deploy
-  workflow (for the full Nura OS image).
+  workflow (for the full Vixen OS image).
 - [`docs/SNAPSHOT.md`](docs/SNAPSHOT.md) — snapshot and flashable ROM workflow.
 
-Code is documented in-file for human readers: `src/nura-paths.h` explains
-path resolution; `src/nurasystem.h` documents the QML backend contract;
-`src/nurasystem.cpp` documents each poller, hardware abstraction, D-Bus
+Code is documented in-file for human readers: `src/vixen-paths.h` explains
+path resolution; `src/vixensystem.h` documents the QML backend contract;
+`src/vixensystem.cpp` documents each poller, hardware abstraction, D-Bus
 protocol and app lifecycle; `src/main.cpp` documents the host startup and
 splash handshake; `qml/shell.qml` documents the compositor layering and state
 machine. License identifiers are included at the top of source files.

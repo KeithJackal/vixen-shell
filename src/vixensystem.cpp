@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-#include "nurasystem.h"
+#include "vixensystem.h"
 
 /*
- * NuraSystem implementation notes
+ * VixenSystem implementation notes
  * ===============================
  *
  *  - Polls sysfs/wpctl/nmcli/rfkill on timers; properties emit change signals.
@@ -16,8 +16,8 @@
  *  - screenOff/screenWake save/restore raw backlight and track the runtime
  *    marker used by the device session scripts for crash recovery; idle
  *    timeout is reset by input events in eventFilter().
- *  - Paths are resolved through nura-paths.h so the same source runs from
- *    /opt/nura-qt on the device or from a standalone staged prefix.
+ *  - Paths are resolved through vixen-paths.h so the same source runs from
+ *    /opt/vixen-qt on the device or from a standalone staged prefix.
  */
 
 
@@ -51,9 +51,9 @@ namespace {
 constexpr unsigned long kEvIocGSw = 0x8008451bUL;
 constexpr unsigned long kAccdetPresenceMask = (1UL << 2) | (1UL << 4) | (1UL << 7);
 
-// Debug markers are read by Settings > Debug and nura-debugctl. On the device
-// they live under /run/nura-debug (see nura-paths.h for desktop fallback).
-inline QString debugDir() { return NuraPaths::debugDir(); }
+// Debug markers are read by Settings > Debug and vixen-debugctl. On the device
+// they live under /run/vixen-debug (see vixen-paths.h for desktop fallback).
+inline QString debugDir() { return VixenPaths::debugDir(); }
 inline QString debugMaxBrightnessFile() { return QDir(debugDir()).filePath(QStringLiteral("max-brightness")); }
 inline QString debugBrightnessSavedFile() { return QDir(debugDir()).filePath(QStringLiteral("brightness-saved")); }
 
@@ -74,11 +74,11 @@ QString readSysText(const QString &path)
  * both nodes and reads prefer LED-class to match the original device behavior.
  * Generic Linux desktops expose /sys/class/backlight/<device>/{brightness,max_brightness};
  * the first such device is used as a fallback when lcd-backlight is absent.
- * NURA_BACKLIGHT_DIR can point at an explicit backlight/leds directory.
+ * VIXEN_BACKLIGHT_DIR can point at an explicit backlight/leds directory.
  */
 QString backlightDir()
 {
-    const QString env = qEnvironmentVariable("NURA_BACKLIGHT_DIR").trimmed();
+    const QString env = qEnvironmentVariable("VIXEN_BACKLIGHT_DIR").trimmed();
     if (!env.isEmpty())
         return QDir::cleanPath(env);
     if (QFileInfo::exists(QStringLiteral("/sys/class/leds/lcd-backlight/brightness")))
@@ -133,7 +133,7 @@ void writeBacklightValue(int raw)
  */
 QString batteryDir()
 {
-    const QString env = qEnvironmentVariable("NURA_BATTERY_DIR").trimmed();
+    const QString env = qEnvironmentVariable("VIXEN_BATTERY_DIR").trimmed();
     if (!env.isEmpty())
         return QDir::cleanPath(env);
     if (QFileInfo::exists(QStringLiteral("/sys/class/power_supply/battery/capacity")))
@@ -172,7 +172,7 @@ QString powerSource()
 
 void updateSplashLinks()
 {
-    const QString script = NuraPaths::dataPath(QStringLiteral("boot/update-splash-links.sh"));
+    const QString script = VixenPaths::dataPath(QStringLiteral("boot/update-splash-links.sh"));
     if (QFileInfo::exists(script))
         QProcess::execute(QStringLiteral("/bin/sh"), QStringList() << script);
 }
@@ -191,7 +191,7 @@ QString resolveWallpaperSource(const QString &value)
         static const QRegularExpression safeName(QStringLiteral("^[A-Za-z0-9_-]+$"));
         if (!safeName.match(v).hasMatch())
             return QString();
-        path = NuraPaths::dataPath(QStringLiteral("wallpapers/") + v + QStringLiteral(".svg"));
+        path = VixenPaths::dataPath(QStringLiteral("wallpapers/") + v + QStringLiteral(".svg"));
     }
     const QFileInfo info(path);
     if (!info.exists() || !info.isFile())
@@ -201,7 +201,7 @@ QString resolveWallpaperSource(const QString &value)
 }
 
 /*
- * D-Bus shell control service (org.nura.Shell at /org/nura/Shell).
+ * D-Bus shell control service (org.vixen.Shell at /org/vixen/Shell).
  * Allows foreground apps (e.g. Files) to ask the shell to switch to Music and
  * play a folder; shell QML is notified via appSwitchRequested() so its active
  * app state stays synchronized.
@@ -209,7 +209,7 @@ QString resolveWallpaperSource(const QString &value)
 class ShellControlObject : public QDBusVirtualObject
 {
 public:
-    explicit ShellControlObject(NuraSystem *system, QObject *parent = nullptr)
+    explicit ShellControlObject(VixenSystem *system, QObject *parent = nullptr)
         : QDBusVirtualObject(parent), m_system(system) {}
 
     QString introspect(const QString &) const override { return QString(); }
@@ -219,7 +219,7 @@ public:
         const QString iface = message.interface();
         const QString member = message.member();
         QDBusMessage reply = message.createReply();
-        if (iface == QStringLiteral("org.nura.Shell")) {
+        if (iface == QStringLiteral("org.vixen.Shell")) {
             if (member == QStringLiteral("PlayMusicFolder")) {
                 const QString folder = message.arguments().value(0).toString();
                 const bool ok = !folder.isEmpty() && QDir(folder).exists();
@@ -292,10 +292,10 @@ public:
     }
 
 private:
-    NuraSystem *m_system;
+    VixenSystem *m_system;
 };
 
-NuraSystem::NuraSystem(QObject *parent)
+VixenSystem::VixenSystem(QObject *parent)
     : QObject(parent)
 {
     m_hostname = QSysInfo::machineHostName();
@@ -323,7 +323,7 @@ NuraSystem::NuraSystem(QObject *parent)
                 buildNum = match.captured(1).toInt();
         }
         if (pretty.isEmpty())
-            pretty = QStringLiteral("Nura");
+            pretty = QStringLiteral("Vixen");
         m_buildVersion = buildNum > 0
                              ? pretty + QStringLiteral(" · Build #") + QString::number(buildNum)
                              : pretty;
@@ -342,7 +342,7 @@ NuraSystem::NuraSystem(QObject *parent)
         if (t >= 1.0) {
             m_backlightAnimTimer->stop();
             writeBacklightRaw(m_backlightAnimTarget);
-            QTimer::singleShot(40, this, &NuraSystem::pollBrightness);
+            QTimer::singleShot(40, this, &VixenSystem::pollBrightness);
         }
     });
 
@@ -353,17 +353,17 @@ NuraSystem::NuraSystem(QObject *parent)
     pollBrightness();
     syncBacklightInterfaces();
 
-    connect(&m_timer, &QTimer::timeout, this, &NuraSystem::refresh);
+    connect(&m_timer, &QTimer::timeout, this, &VixenSystem::refresh);
     m_timer.start(3000);
 
-    connect(&m_headphoneTimer, &QTimer::timeout, this, &NuraSystem::pollHeadphones);
+    connect(&m_headphoneTimer, &QTimer::timeout, this, &VixenSystem::pollHeadphones);
     m_headphoneTimer.start(500);
 
-    connect(&m_wirelessTimer, &QTimer::timeout, this, &NuraSystem::pollWireless);
+    connect(&m_wirelessTimer, &QTimer::timeout, this, &VixenSystem::pollWireless);
     m_wirelessTimer.start(8000);
 
-    m_settings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-shell"), this);
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_settings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString themeDir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(themeDir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -391,18 +391,18 @@ NuraSystem::NuraSystem(QObject *parent)
     m_debugWatcher = new QFileSystemWatcher(this);
     m_debugWatcher->addPath(debugDir());
     connect(m_debugWatcher, &QFileSystemWatcher::directoryChanged,
-            this, &NuraSystem::refreshDebugState);
+            this, &VixenSystem::refreshDebugState);
     refreshDebugState();
     m_shellControl = new ShellControlObject(this, this);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
-        bus.registerService(QStringLiteral("org.nura.Shell"));
-        bus.registerVirtualObject(QStringLiteral("/org/nura/Shell"),
+        bus.registerService(QStringLiteral("org.vixen.Shell"));
+        bus.registerVirtualObject(QStringLiteral("/org/vixen/Shell"),
                                   m_shellControl, QDBusConnection::SingleNode);
     }
     int defaultTimeout = 60;
     bool envOk = false;
-    const int envTimeout = qEnvironmentVariableIntValue("NURA_IDLE_TIMEOUT", &envOk);
+    const int envTimeout = qEnvironmentVariableIntValue("VIXEN_IDLE_TIMEOUT", &envOk);
     if (envOk && envTimeout >= 5)
         defaultTimeout = envTimeout;
     m_idleTimeoutSeconds = qBound(0, m_settings->value(QStringLiteral("idleTimeoutSeconds"), defaultTimeout).toInt(), 3600);
@@ -422,13 +422,13 @@ NuraSystem::NuraSystem(QObject *parent)
             emit idleTimeout();
     });
     m_dimTimer.setSingleShot(true);
-    connect(&m_dimTimer, &QTimer::timeout, this, &NuraSystem::dimBeforeSleep);
+    connect(&m_dimTimer, &QTimer::timeout, this, &VixenSystem::dimBeforeSleep);
     restartIdleTimer();
 
     // MPRIS now-playing indicator (Home card): async, paused while screen off.
     if (bus.isConnected()) {
         m_mprisWatcher = new QDBusServiceWatcher(
-            QStringLiteral("org.mpris.MediaPlayer2.nura"), bus,
+            QStringLiteral("org.mpris.MediaPlayer2.vixen"), bus,
             QDBusServiceWatcher::WatchForOwnerChange, this);
         connect(m_mprisWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
                 [this](const QString &, const QString &, const QString &newOwner) {
@@ -443,12 +443,12 @@ NuraSystem::NuraSystem(QObject *parent)
     }
     m_nowPlayingTimer = new QTimer(this);
     m_nowPlayingTimer->setInterval(1000);
-    connect(m_nowPlayingTimer, &QTimer::timeout, this, &NuraSystem::refreshNowPlaying);
+    connect(m_nowPlayingTimer, &QTimer::timeout, this, &VixenSystem::refreshNowPlaying);
     m_nowPlayingTimer->start();
     refreshNowPlaying();
 }
 
-NuraSystem::~NuraSystem()
+VixenSystem::~VixenSystem()
 {
     if (m_accdetFd >= 0) {
         ::close(m_accdetFd);
@@ -459,8 +459,8 @@ NuraSystem::~NuraSystem()
     if (m_shellControl) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
-            bus.unregisterObject(QStringLiteral("/org/nura/Shell"));
-            bus.unregisterService(QStringLiteral("org.nura.Shell"));
+            bus.unregisterObject(QStringLiteral("/org/vixen/Shell"));
+            bus.unregisterService(QStringLiteral("org.vixen.Shell"));
         }
     }
     if (!m_screenOn) {
@@ -473,7 +473,7 @@ NuraSystem::~NuraSystem()
         }
         writeBacklightRaw(raw);
     }
-    QFile::remove(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-backlight-saved")));
+    QFile::remove(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
     stopApp();
     const QList<QProcess *> bg = m_backgroundApps.values();
     m_backgroundApps.clear();
@@ -489,7 +489,7 @@ NuraSystem::~NuraSystem()
     }
 }
 
-QString NuraSystem::readTextFile(const QString &path)
+QString VixenSystem::readTextFile(const QString &path)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
@@ -497,7 +497,7 @@ QString NuraSystem::readTextFile(const QString &path)
     return QString::fromUtf8(f.readAll()).trimmed();
 }
 
-QString NuraSystem::findAccdetEvent()
+QString VixenSystem::findAccdetEvent()
 {
     QDir dir(QStringLiteral("/sys/class/input"));
     const QStringList entries = dir.entryList(
@@ -513,7 +513,7 @@ QString NuraSystem::findAccdetEvent()
     return QString();
 }
 
-void NuraSystem::refresh()
+void VixenSystem::refresh()
 {
     pollBattery();
     pollBrightness();
@@ -521,7 +521,7 @@ void NuraSystem::refresh()
         pollVolume();
 }
 
-void NuraSystem::pollBattery()
+void VixenSystem::pollBattery()
 {
     const QString bat = batteryDir();
     const int pct = bat.isEmpty() ? -1 : readSysText(bat + QStringLiteral("/capacity")).toInt();
@@ -537,7 +537,7 @@ void NuraSystem::pollBattery()
     }
 }
 
-void NuraSystem::pollVolume()
+void VixenSystem::pollVolume()
 {
     if (m_volumePollInFlight)
         return;
@@ -579,7 +579,7 @@ void NuraSystem::pollVolume()
              {QStringLiteral("get-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@")});
 }
 
-void NuraSystem::pollHeadphones()
+void VixenSystem::pollHeadphones()
 {
     if (m_accdetFd < 0) {
         if (m_accdetPath.isEmpty() || !QFile::exists(m_accdetPath))
@@ -613,7 +613,7 @@ void NuraSystem::pollHeadphones()
     }
 }
 
-bool NuraSystem::networkManagerWirelessEnabled(bool *ok) const
+bool VixenSystem::networkManagerWirelessEnabled(bool *ok) const
 {
     if (ok)
         *ok = false;
@@ -640,7 +640,7 @@ bool NuraSystem::networkManagerWirelessEnabled(bool *ok) const
     return v.toBool();
 }
 
-void NuraSystem::pollWireless()
+void VixenSystem::pollWireless()
 {
     if (m_wirelessPollInFlight || !m_screenOn)
         return;
@@ -656,7 +656,7 @@ void NuraSystem::pollWireless()
     startWirelessBluetoothProbe(wifi);
 }
 
-void NuraSystem::startWirelessBluetoothProbe(bool wifi)
+void VixenSystem::startWirelessBluetoothProbe(bool wifi)
 {
     bool btAvail = false;
     bool rfkillFound = false;
@@ -728,7 +728,7 @@ void NuraSystem::startWirelessBluetoothProbe(bool wifi)
     bt->start(btctl, {QStringLiteral("show")});
 }
 
-void NuraSystem::finishWirelessProbe(bool wifi, bool bluetooth)
+void VixenSystem::finishWirelessProbe(bool wifi, bool bluetooth)
 {
     m_wirelessPollInFlight = false;
     if (wifi != m_wifiEnabled || bluetooth != m_bluetoothEnabled) {
@@ -738,7 +738,7 @@ void NuraSystem::finishWirelessProbe(bool wifi, bool bluetooth)
     }
 }
 
-void NuraSystem::setVolumeStep(const QString &step)
+void VixenSystem::setVolumeStep(const QString &step)
 {
     QProcess p;
     p.start(QStringLiteral("wpctl"),
@@ -747,20 +747,20 @@ void NuraSystem::setVolumeStep(const QString &step)
         p.kill();
         return;
     }
-    QTimer::singleShot(80, this, &NuraSystem::pollVolume);
+    QTimer::singleShot(80, this, &VixenSystem::pollVolume);
 }
 
-void NuraSystem::volumeUp()
+void VixenSystem::volumeUp()
 {
     setVolumeStep(QStringLiteral("5%+"));
 }
 
-void NuraSystem::volumeDown()
+void VixenSystem::volumeDown()
 {
     setVolumeStep(QStringLiteral("5%-"));
 }
 
-void NuraSystem::toggleMute()
+void VixenSystem::toggleMute()
 {
     QProcess p;
     p.start(QStringLiteral("wpctl"),
@@ -769,9 +769,9 @@ void NuraSystem::toggleMute()
         p.kill();
         return;
     }
-    QTimer::singleShot(80, this, &NuraSystem::pollVolume);
+    QTimer::singleShot(80, this, &VixenSystem::pollVolume);
 }
-void NuraSystem::toggleWifi()
+void VixenSystem::toggleWifi()
 {
     ++m_wirelessApplyGeneration;
     const bool target = !m_wifiEnabled;
@@ -793,10 +793,10 @@ void NuraSystem::toggleWifi()
         }
         saveWirelessPreference(QStringLiteral("wifiEnabled"), target);
     }
-    QTimer::singleShot(300, this, &NuraSystem::pollWireless);
+    QTimer::singleShot(300, this, &VixenSystem::pollWireless);
 }
 
-void NuraSystem::toggleBluetooth()
+void VixenSystem::toggleBluetooth()
 {
     ++m_wirelessApplyGeneration;
     const bool target = !m_bluetoothEnabled;
@@ -836,9 +836,9 @@ void NuraSystem::toggleBluetooth()
         }
         saveWirelessPreference(QStringLiteral("bluetoothEnabled"), target);
     }
-    QTimer::singleShot(target ? 900 : 350, this, &NuraSystem::pollWireless);
+    QTimer::singleShot(target ? 900 : 350, this, &VixenSystem::pollWireless);
 }
-void NuraSystem::refreshDebugState()
+void VixenSystem::refreshDebugState()
 {
     const QString maxBrightnessFile = debugMaxBrightnessFile();
     const QString savedBrightnessFile = debugBrightnessSavedFile();
@@ -883,11 +883,11 @@ void NuraSystem::refreshDebugState()
                 if (m_backlightAnimTimer)
                     m_backlightAnimTimer->stop();
                 writeBacklightRaw(saved);
-                QTimer::singleShot(60, this, &NuraSystem::pollBrightness);
+                QTimer::singleShot(60, this, &VixenSystem::pollBrightness);
                 restartIdleTimer();
             } else {
                 m_backlightRawBeforeOff = saved;
-                QFile f(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-backlight-saved")));
+                QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
                 if (f.open(QIODevice::WriteOnly)) {
                     f.write(QByteArray::number(saved));
                     f.close();
@@ -897,7 +897,7 @@ void NuraSystem::refreshDebugState()
     }
 }
 
-void NuraSystem::pollBrightness()
+void VixenSystem::pollBrightness()
 {
     if (!m_screenOn || m_dimmed)
         return;
@@ -929,7 +929,7 @@ void NuraSystem::pollBrightness()
     }
 }
 
-void NuraSystem::writeBacklightRaw(int raw)
+void VixenSystem::writeBacklightRaw(int raw)
 {
     // On YMP-A1 the MTK LED driver exposes both a LED-class and a
     // backlight-class brightness node backed by separate software caches.
@@ -939,7 +939,7 @@ void NuraSystem::writeBacklightRaw(int raw)
     writeBacklightValue(raw);
 }
 
-void NuraSystem::syncBacklightInterfaces()
+void VixenSystem::syncBacklightInterfaces()
 {
     const int raw = readBacklightValue(QStringLiteral("brightness"));
     if (raw <= 0)
@@ -949,7 +949,7 @@ void NuraSystem::syncBacklightInterfaces()
         writeBacklightRaw(raw);
 }
 
-void NuraSystem::fadeBacklightTo(int targetRaw, int durationMs)
+void VixenSystem::fadeBacklightTo(int targetRaw, int durationMs)
 {
     targetRaw = qMax(0, targetRaw);
     if (!m_backlightAnimTimer) {
@@ -969,7 +969,7 @@ void NuraSystem::fadeBacklightTo(int targetRaw, int durationMs)
     m_backlightAnimTimer->start();
 }
 
-void NuraSystem::setBrightness(int percent)
+void VixenSystem::setBrightness(int percent)
 {
     if (!m_screenOn || m_debugForceMaxBrightness)
         return;
@@ -995,9 +995,9 @@ void NuraSystem::setBrightness(int percent)
         emit brightnessChanged();
     }
     restartIdleTimer();
-    QTimer::singleShot(80, this, &NuraSystem::pollBrightness);
+    QTimer::singleShot(80, this, &VixenSystem::pollBrightness);
 }
-void NuraSystem::loadTheme()
+void VixenSystem::loadTheme()
 {
     if (!m_themeSettings)
         return;
@@ -1007,7 +1007,7 @@ void NuraSystem::loadTheme()
     const QString rawWallpaper = m_themeSettings->value(QStringLiteral("wallpaper"), QStringLiteral("none")).toString().trimmed();
     const QString wallpaper = rawWallpaper.isEmpty() ? QStringLiteral("none") : rawWallpaper;
     const QString wallpaperSource = resolveWallpaperSource(wallpaper);
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     // Keep the early boot-splash raw/PNG selector in sync with the saved theme.
     updateSplashLinks();
     if (theme.accentName != m_theme.accentName ||
@@ -1024,7 +1024,7 @@ void NuraSystem::loadTheme()
     }
 }
 
-void NuraSystem::notifyFirstFrame()
+void VixenSystem::notifyFirstFrame()
 {
     if (m_firstFrameNotified)
         return;
@@ -1032,7 +1032,7 @@ void NuraSystem::notifyFirstFrame()
     emit firstFrameRendered();
 }
 
-void NuraSystem::notifyBootComplete()
+void VixenSystem::notifyBootComplete()
 {
     if (m_bootComplete)
         return;
@@ -1043,10 +1043,10 @@ void NuraSystem::notifyBootComplete()
     restartIdleTimer();
     // Apply persisted Wi-Fi/Bluetooth radio preferences after boot services
     // are up, without blocking the UI thread.
-    QTimer::singleShot(150, this, &NuraSystem::applySavedWirelessStates);
+    QTimer::singleShot(150, this, &VixenSystem::applySavedWirelessStates);
 }
 
-void NuraSystem::saveWirelessPreference(const QString &key, bool value)
+void VixenSystem::saveWirelessPreference(const QString &key, bool value)
 {
     if (!m_settings)
         return;
@@ -1054,7 +1054,7 @@ void NuraSystem::saveWirelessPreference(const QString &key, bool value)
     m_settings->sync();
 }
 
-void NuraSystem::applySavedWirelessStates()
+void VixenSystem::applySavedWirelessStates()
 {
     if (!m_settings)
         return;
@@ -1067,7 +1067,7 @@ void NuraSystem::applySavedWirelessStates()
     applyWirelessPreference(false, wantBluetooth, generation, 0);
 }
 
-void NuraSystem::applyWirelessPreference(bool wifi, bool want, quint64 generation, int attempt)
+void VixenSystem::applyWirelessPreference(bool wifi, bool want, quint64 generation, int attempt)
 {
     if (generation != m_wirelessApplyGeneration)
         return;
@@ -1125,7 +1125,7 @@ void NuraSystem::applyWirelessPreference(bool wifi, bool want, quint64 generatio
                     emit wirelessChanged();
                 }
             }
-            QTimer::singleShot(350, this, &NuraSystem::pollWireless);
+            QTimer::singleShot(350, this, &VixenSystem::pollWireless);
         } else if (attempt < 20) {
             QTimer::singleShot(500, this, [this, wifi, want, generation, attempt]() {
                 applyWirelessPreference(wifi, want, generation, attempt + 1);
@@ -1147,7 +1147,7 @@ void NuraSystem::applyWirelessPreference(bool wifi, bool want, quint64 generatio
     p->start(program, args);
 }
 
-void NuraSystem::loadBootLogs()
+void VixenSystem::loadBootLogs()
 {
     if (!m_settings)
         return;
@@ -1159,7 +1159,7 @@ void NuraSystem::loadBootLogs()
     emit bootLogsChanged();
 }
 
-void NuraSystem::setNowPlaying(bool visible, const QString &title, const QString &album)
+void VixenSystem::setNowPlaying(bool visible, const QString &title, const QString &album)
 {
     if (visible == m_nowPlayingVisible &&
         title == m_nowPlayingTitle &&
@@ -1171,7 +1171,7 @@ void NuraSystem::setNowPlaying(bool visible, const QString &title, const QString
     emit nowPlayingChanged();
 }
 
-void NuraSystem::refreshNowPlaying()
+void VixenSystem::refreshNowPlaying()
 {
     if (!m_screenOn || m_nowPlayingInFlight)
         return;
@@ -1181,7 +1181,7 @@ void NuraSystem::refreshNowPlaying()
     }
     m_nowPlayingInFlight = true;
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.mpris.MediaPlayer2.nura"),
+        QStringLiteral("org.mpris.MediaPlayer2.vixen"),
         QStringLiteral("/org/mpris/MediaPlayer2"),
         QStringLiteral("org.freedesktop.DBus.Properties"),
         QStringLiteral("Get"));
@@ -1209,7 +1209,7 @@ void NuraSystem::refreshNowPlaying()
             return;
         }
         QDBusMessage metaMsg = QDBusMessage::createMethodCall(
-            QStringLiteral("org.mpris.MediaPlayer2.nura"),
+            QStringLiteral("org.mpris.MediaPlayer2.vixen"),
             QStringLiteral("/org/mpris/MediaPlayer2"),
             QStringLiteral("org.freedesktop.DBus.Properties"),
             QStringLiteral("Get"));
@@ -1249,7 +1249,7 @@ void NuraSystem::refreshNowPlaying()
     });
 }
 
-void NuraSystem::restartIdleTimer()
+void VixenSystem::restartIdleTimer()
 {
     if (m_dimmed && m_screenOn)
         restoreBrightnessFromDim();
@@ -1265,7 +1265,7 @@ void NuraSystem::restartIdleTimer()
     }
 }
 
-void NuraSystem::dimBeforeSleep()
+void VixenSystem::dimBeforeSleep()
 {
     if (!m_screenOn || m_dimmed || m_debugForceMaxBrightness)
         return;
@@ -1282,7 +1282,7 @@ void NuraSystem::dimBeforeSleep()
     fadeBacklightTo(dimRaw, 450);
 }
 
-void NuraSystem::restoreBrightnessFromDim()
+void VixenSystem::restoreBrightnessFromDim()
 {
     if (!m_dimmed)
         return;
@@ -1293,11 +1293,11 @@ void NuraSystem::restoreBrightnessFromDim()
         if (m_backlightAnimTimer)
             m_backlightAnimTimer->stop();
         fadeBacklightTo(raw, 180);
-        QTimer::singleShot(220, this, &NuraSystem::pollBrightness);
+        QTimer::singleShot(220, this, &VixenSystem::pollBrightness);
     }
 }
 
-void NuraSystem::applySavedBrightness()
+void VixenSystem::applySavedBrightness()
 {
     if (!m_settings || !m_screenOn || m_debugForceMaxBrightness || m_dimmed)
         return;
@@ -1318,10 +1318,10 @@ void NuraSystem::applySavedBrightness()
         m_brightnessPercent = pct;
         emit brightnessChanged();
     }
-    QTimer::singleShot(80, this, &NuraSystem::pollBrightness);
+    QTimer::singleShot(80, this, &VixenSystem::pollBrightness);
 }
 
-void NuraSystem::setIdleTimeoutSeconds(int seconds)
+void VixenSystem::setIdleTimeoutSeconds(int seconds)
 {
     seconds = qBound(0, seconds, 3600);
     if (seconds == m_idleTimeoutSeconds)
@@ -1336,11 +1336,11 @@ void NuraSystem::setIdleTimeoutSeconds(int seconds)
 }
 
 /*
- * Power/backlight: save exact raw brightness to /run/nura-qt-backlight-saved,
+ * Power/backlight: save exact raw brightness to /run/vixen-qt-backlight-saved,
  * write 0, stop the idle timer. screenWake() reverses this. The session scripts
  * also check that saved file to recover after a shell crash.
  */
-void NuraSystem::screenOff()
+void VixenSystem::screenOff()
 {
     if (!m_screenOn)
         return;
@@ -1356,7 +1356,7 @@ void NuraSystem::screenOff()
         m_backlightRawBeforeOff = qRound(maxv * qBound(5, m_brightnessPercent, 100) / 100.0);
     }
     {
-        QFile f(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-backlight-saved")));
+        QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
         if (f.open(QIODevice::WriteOnly)) {
             f.write(QByteArray::number(m_backlightRawBeforeOff));
             f.close();
@@ -1376,7 +1376,7 @@ void NuraSystem::screenOff()
     fadeBacklightTo(0, 200);
 }
 
-void NuraSystem::screenWake()
+void VixenSystem::screenWake()
 {
     if (m_screenOn) {
         restartIdleTimer();
@@ -1391,7 +1391,7 @@ void NuraSystem::screenWake()
                   ? maxv
                   : qRound(maxv * qBound(5, m_brightnessPercent, 100) / 100.0);
     }
-    QFile::remove(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-backlight-saved")));
+    QFile::remove(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
     m_backlightRawBeforeOff = -1;
     m_dimmed = false;
     m_brightnessRawBeforeDim = -1;
@@ -1409,11 +1409,11 @@ void NuraSystem::screenWake()
     refreshNowPlaying();
     pollHeadphones();
     pollWireless();
-    QTimer::singleShot(80, this, &NuraSystem::pollBrightness);
+    QTimer::singleShot(80, this, &VixenSystem::pollBrightness);
     restartIdleTimer();
 }
 
-void NuraSystem::toggleScreen()
+void VixenSystem::toggleScreen()
 {
     if (m_screenOn)
         screenOff();
@@ -1421,13 +1421,13 @@ void NuraSystem::toggleScreen()
         screenWake();
 }
 
-void NuraSystem::reboot()
+void VixenSystem::reboot()
 {
     if (!m_screenOn)
         screenWake();
     updateSplashLinks();
     {
-        QFile f(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-session-stop")));
+        QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-session-stop")));
         if (f.open(QIODevice::WriteOnly))
             f.close();
     }
@@ -1437,16 +1437,16 @@ void NuraSystem::reboot()
     if (rebootBin.isEmpty())
         rebootBin = QStringLiteral("reboot");
     if (!QProcess::startDetached(rebootBin, QStringList()))
-        QFile::remove(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-session-stop")));
+        QFile::remove(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-session-stop")));
 }
 
-void NuraSystem::powerOff()
+void VixenSystem::powerOff()
 {
     if (!m_screenOn)
         screenWake();
     updateSplashLinks();
     {
-        QFile f(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-session-stop")));
+        QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-session-stop")));
         if (f.open(QIODevice::WriteOnly))
             f.close();
     }
@@ -1456,7 +1456,7 @@ void NuraSystem::powerOff()
     if (poweroffBin.isEmpty())
         poweroffBin = QStringLiteral("poweroff");
     if (!QProcess::startDetached(poweroffBin, QStringList()))
-        QFile::remove(NuraPaths::runtimeStatePath(QStringLiteral("nura-qt-session-stop")));
+        QFile::remove(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-session-stop")));
 }
 
 /*
@@ -1466,7 +1466,7 @@ void NuraSystem::powerOff()
  *  - Volume/media keys map to wpctl/MPRIS commands and shell OSD signals.
  *  - Mouse/touch/key activity resets the idle timeout while screen is on.
  */
-bool NuraSystem::eventFilter(QObject *watched, QEvent *event)
+bool VixenSystem::eventFilter(QObject *watched, QEvent *event)
 {
     const QEvent::Type type = event->type();
     if (type == QEvent::MouseButtonPress || type == QEvent::TouchBegin) {
@@ -1546,7 +1546,7 @@ bool NuraSystem::eventFilter(QObject *watched, QEvent *event)
     return QObject::eventFilter(watched, event);
 }
 
-void NuraSystem::sendMprisCommand(const QString &method)
+void VixenSystem::sendMprisCommand(const QString &method)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
@@ -1577,10 +1577,10 @@ void NuraSystem::sendMprisCommand(const QString &method)
 
 /*
  * Generic app control D-Bus calls (synchronous for predicates; async send for
- * ShowUi/exit). Service org.nura.App.<id>, path /org/nura/App, interface
- * org.nura.App. See docs/APPS.md for method semantics.
+ * ShowUi/exit). Service org.vixen.App.<id>, path /org/vixen/App, interface
+ * org.vixen.App. See docs/APPS.md for method semantics.
  */
-bool NuraSystem::callAppControl(const QString &id, const QString &method, QVariant *result)
+bool VixenSystem::callAppControl(const QString &id, const QString &method, QVariant *result)
 {
     if (id.isEmpty())
         return false;
@@ -1588,9 +1588,9 @@ bool NuraSystem::callAppControl(const QString &id, const QString &method, QVaria
     if (!bus.isConnected())
         return false;
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.nura.App.") + id,
-        QStringLiteral("/org/nura/App"),
-        QStringLiteral("org.nura.App"),
+        QStringLiteral("org.vixen.App.") + id,
+        QStringLiteral("/org/vixen/App"),
+        QStringLiteral("org.vixen.App"),
         method);
     const QDBusMessage reply = bus.call(msg, QDBus::Block, 800);
     if (reply.type() != QDBusMessage::ReplyMessage)
@@ -1600,7 +1600,7 @@ bool NuraSystem::callAppControl(const QString &id, const QString &method, QVaria
     return true;
 }
 
-void NuraSystem::sendAppControl(const QString &id, const QString &method)
+void VixenSystem::sendAppControl(const QString &id, const QString &method)
 {
     if (id.isEmpty())
         return;
@@ -1608,14 +1608,14 @@ void NuraSystem::sendAppControl(const QString &id, const QString &method)
     if (!bus.isConnected())
         return;
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.nura.App.") + id,
-        QStringLiteral("/org/nura/App"),
-        QStringLiteral("org.nura.App"),
+        QStringLiteral("org.vixen.App.") + id,
+        QStringLiteral("/org/vixen/App"),
+        QStringLiteral("org.vixen.App"),
         method);
     bus.send(msg);
 }
 
-void NuraSystem::sendAppControlArg(const QString &id, const QString &method, const QVariant &arg)
+void VixenSystem::sendAppControlArg(const QString &id, const QString &method, const QVariant &arg)
 {
     if (id.isEmpty())
         return;
@@ -1623,29 +1623,29 @@ void NuraSystem::sendAppControlArg(const QString &id, const QString &method, con
     if (!bus.isConnected())
         return;
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.nura.App.") + id,
-        QStringLiteral("/org/nura/App"),
-        QStringLiteral("org.nura.App"),
+        QStringLiteral("org.vixen.App.") + id,
+        QStringLiteral("/org/vixen/App"),
+        QStringLiteral("org.vixen.App"),
         method);
     msg.setArguments(QVariantList() << arg);
     bus.send(msg);
 }
 
-void NuraSystem::mediaPrevious()
+void VixenSystem::mediaPrevious()
 {
     sendMprisCommand(QStringLiteral("Previous"));
 }
 
-void NuraSystem::mediaPlayPause()
+void VixenSystem::mediaPlayPause()
 {
     sendMprisCommand(QStringLiteral("PlayPause"));
 }
 
-void NuraSystem::mediaNext()
+void VixenSystem::mediaNext()
 {
     sendMprisCommand(QStringLiteral("Next"));
 }
-bool NuraSystem::appRunning() const
+bool VixenSystem::appRunning() const
 {
     return m_appProcess && m_appProcess->state() != QProcess::NotRunning;
 }
@@ -1655,7 +1655,7 @@ bool NuraSystem::appRunning() const
  * with ShowUi() instead of spawning a second instance. Qt Wayland clients are
  * configured for GPU rendering through Mali/libhybris Wayland EGL.
  */
-bool NuraSystem::launchApp(const QString &id, const QString &commandLine)
+bool VixenSystem::launchApp(const QString &id, const QString &commandLine)
 {
     // Resume a backgrounded instance of this app (if it kept itself alive).
     if (m_backgroundApps.contains(id)) {
@@ -1673,13 +1673,13 @@ bool NuraSystem::launchApp(const QString &id, const QString &commandLine)
             existing->deleteLater();
     }
 
-    // QML tiles historically reference /opt/nura-qt/apps/...; rewrite that
+    // QML tiles historically reference /opt/vixen-qt/apps/...; rewrite that
     // prefix to the resolved data directory so standalone installed shells
     // can drop optional apps into <data-dir>/apps/ without QML changes.
     QString resolvedCommand = commandLine;
-    static const QString kLegacyPrefix = QStringLiteral("/opt/nura-qt/");
+    static const QString kLegacyPrefix = QStringLiteral("/opt/vixen-qt/");
     if (resolvedCommand.startsWith(kLegacyPrefix))
-        resolvedCommand.replace(0, kLegacyPrefix.size(), NuraPaths::dataDir() + QLatin1Char('/'));
+        resolvedCommand.replace(0, kLegacyPrefix.size(), VixenPaths::dataDir() + QLatin1Char('/'));
 
     QStringList parts = QProcess::splitCommand(resolvedCommand);
     if (parts.isEmpty())
@@ -1694,7 +1694,7 @@ bool NuraSystem::launchApp(const QString &id, const QString &commandLine)
  * Used by launchApp() and playMusicFolder() (which passes an explicit argv
  * without going through shell command-line splitting).
  */
-bool NuraSystem::startAppProcess(const QString &id, const QString &program, const QStringList &args)
+bool VixenSystem::startAppProcess(const QString &id, const QString &program, const QStringList &args)
 {
     if (m_appProcess)
         stopApp();
@@ -1716,11 +1716,11 @@ bool NuraSystem::startAppProcess(const QString &id, const QString &program, cons
     env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
     env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
     env.insert(QStringLiteral("QT_WAYLAND_DISABLE_WINDOWDECORATION"), QStringLiteral("1"));
-    env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-nura"));
+    env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-vixen"));
     // Apps live in <data-dir>/apps/; pass the resolved prefix explicitly so
     // child binaries and the browser wrapper use the same asset/QML root even
-    // when the shell was launched without NURA_DATA_DIR.
-    env.insert(QStringLiteral("NURA_DATA_DIR"), NuraPaths::dataDir());
+    // when the shell was launched without VIXEN_DATA_DIR.
+    env.insert(QStringLiteral("VIXEN_DATA_DIR"), VixenPaths::dataDir());
     // Target hardware (YMP-A1) runs Wayland clients through libhybris Mali.
     // On generic Linux inherit the user's environment and let Qt use the
     // system Mesa/EGL stack instead.
@@ -1734,19 +1734,19 @@ bool NuraSystem::startAppProcess(const QString &id, const QString &program, cons
         env.insert(QStringLiteral("LD_LIBRARY_PATH"), inheritedLdLibraryPath);
     }
     if (!env.contains(QStringLiteral("XDG_RUNTIME_DIR")))
-        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), NuraPaths::runtimeDir());
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), VixenPaths::runtimeDir());
     p->setProcessEnvironment(env);
 
     QString safeId = id;
     safeId.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]")), QStringLiteral("_"));
     if (safeId.isEmpty())
         safeId = QStringLiteral("app");
-    const QString appLog = NuraPaths::appLogPath(QStringLiteral("nura-app-") + safeId + QStringLiteral(".log"));
+    const QString appLog = VixenPaths::appLogPath(QStringLiteral("vixen-app-") + safeId + QStringLiteral(".log"));
     p->setStandardOutputFile(appLog, QIODevice::Truncate);
     p->setStandardErrorFile(appLog, QIODevice::Append);
 
     connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, &NuraSystem::onAppFinished);
+            this, &VixenSystem::onAppFinished);
 
     m_appProcess = p;
     m_currentAppId = id;
@@ -1771,7 +1771,7 @@ bool NuraSystem::startAppProcess(const QString &id, const QString &program, cons
  * already backgrounded, send PlayFolder+ShowUi; otherwise spawn it with
  * --folder so it can starting playing as soon as its UI is ready.
  */
-void NuraSystem::playMusicFolder(const QString &folder)
+void VixenSystem::playMusicFolder(const QString &folder)
 {
     QDir dir(folder);
     if (!dir.exists())
@@ -1799,13 +1799,13 @@ void NuraSystem::playMusicFolder(const QString &folder)
     }
 
     if (!startAppProcess(QStringLiteral("music"),
-                         NuraPaths::dataPath(QStringLiteral("apps/nura-music")),
+                         VixenPaths::dataPath(QStringLiteral("apps/vixen-music")),
                          QStringList() << QStringLiteral("--folder") << canonical)) {
         emit appSwitchFailed(QStringLiteral("Could not start Music"));
     }
 }
 
-void NuraSystem::stopApp()
+void VixenSystem::stopApp()
 {
     QProcess *p = m_appProcess;
     if (!p)
@@ -1829,7 +1829,7 @@ void NuraSystem::stopApp()
     }
 }
 
-int NuraSystem::appBackMode()
+int VixenSystem::appBackMode()
 {
     QProcess *p = m_appProcess;
     if (!p || p->state() == QProcess::NotRunning || m_currentAppId.isEmpty())
@@ -1842,12 +1842,12 @@ int NuraSystem::appBackMode()
     return 0;
 }
 
-bool NuraSystem::appCanGoBack()
+bool VixenSystem::appCanGoBack()
 {
     return appBackMode() == 1;
 }
 
-bool NuraSystem::appGoBack()
+bool VixenSystem::appGoBack()
 {
     if (!appCanGoBack())
         return false;
@@ -1857,7 +1857,7 @@ bool NuraSystem::appGoBack()
     return result.toBool();
 }
 
-void NuraSystem::exitApp()
+void VixenSystem::exitApp()
 {
     QProcess *p = m_appProcess;
     if (!p)
@@ -1898,7 +1898,7 @@ void NuraSystem::exitApp()
     stopApp();
 }
 
-void NuraSystem::onAppFinished(int exitCode, QProcess::ExitStatus exitStatus)
+void VixenSystem::onAppFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     Q_UNUSED(exitStatus);
     QProcess *p = qobject_cast<QProcess *>(sender());

@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: MIT
 # Select the current Vixen boot-splash variant (theme background + accent)
 # and point the stable boot-splash.{png,raw} names at it.
-# Works from any install location (device /opt/nura-qt/boot or standalone
-# data dir). NURA_SETTINGS_CONF overrides the settings file path.
+# Works from any install location (device /opt/vixen-qt/boot or standalone
+# data dir). VIXEN_SETTINGS_CONF overrides the settings file path.
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ -n "${NURA_SETTINGS_CONF:-}" ]; then
-    CONF="$NURA_SETTINGS_CONF"
-elif [ -f /root/.config/Nura/nura-settings.conf ] || [ "$(id -u)" -eq 0 ]; then
-    CONF=/root/.config/Nura/nura-settings.conf
+if [ -n "${VIXEN_SETTINGS_CONF:-}" ]; then
+    CONF="$VIXEN_SETTINGS_CONF"
+elif [ -f /root/.config/Vixen/vixen-settings.conf ] || [ "$(id -u)" -eq 0 ]; then
+    CONF=/root/.config/Vixen/vixen-settings.conf
 else
-    CONF="${XDG_CONFIG_HOME:-$HOME/.config}/Nura/nura-settings.conf"
+    CONF="${XDG_CONFIG_HOME:-$HOME/.config}/Vixen/vixen-settings.conf"
 fi
 accent=orange
 background=accent

@@ -1,11 +1,11 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""Nura Browser — lightweight GTK3 + WebKit2GTK (4.1) Wayland browser.
+"""Vixen Browser — lightweight GTK3 + WebKit2GTK (4.1) Wayland browser.
 
 Uses the already-installed WebKitGTK stack (no Chromium/QtWebEngine), follows
-the shared Nura palette (live from nura-settings.conf),
+the shared Vixen palette (live from vixen-settings.conf),
 supports URL/search entry with the compositor Virtual Keyboard, back/forward/
-reload/home navigation, and exposes org.nura.App.browser so the shell's Back
+reload/home navigation, and exposes org.vixen.App.browser so the shell's Back
 gesture walks browser history before exiting to Home.
 """
 import os
@@ -35,13 +35,13 @@ except Exception as exc:  # pragma: no cover
 XDG_CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
     os.path.expanduser("~"), ".config")
 SETTINGS_FILE = os.environ.get(
-    "NURA_SETTINGS_CONF",
-    os.path.join(XDG_CONFIG_HOME, "Nura", "nura-settings.conf"))
+    "VIXEN_SETTINGS_CONF",
+    os.path.join(XDG_CONFIG_HOME, "Vixen", "vixen-settings.conf"))
 DAEMON_MODE = "--no-dbus" in sys.argv
-_RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("NURA_RUN_DIR")
+_RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("VIXEN_RUN_DIR")
 if not _RUNTIME_DIR:
     _RUNTIME_DIR = "/run/user/0" if os.path.isdir("/run/user/0") and os.access("/run/user/0", os.W_OK) else "/tmp"
-HOME_PATH = os.path.join(_RUNTIME_DIR, "nura-browser-home.html")
+HOME_PATH = os.path.join(_RUNTIME_DIR, "vixen-browser-home.html")
 HOME_URI = "file://" + HOME_PATH
 WEB_ZOOM = 1.6
 
@@ -163,7 +163,7 @@ def read_settings():
     return make_palette(accent, background)
 
 
-class NuraBrowser:
+class VixenBrowser:
     def __init__(self):
         self.palette = read_settings()
         self.palette_key = self._palette_key()
@@ -176,14 +176,14 @@ class NuraBrowser:
         self.win = Gtk.Window(title="Browser")
         self.win.set_default_size(720, 1214)
         self.win.set_decorated(False)
-        self.win.set_name("nura-window")
+        self.win.set_name("vixen-window")
         self.win.connect("destroy", self.on_destroy)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.win.add(root)
 
         toolbar = Gtk.EventBox()
-        toolbar.set_name("nura-toolbar")
+        toolbar.set_name("vixen-toolbar")
         toolbar_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         toolbar_col.set_border_width(8)
         toolbar.add(toolbar_col)
@@ -195,7 +195,7 @@ class NuraBrowser:
         self.entry = Gtk.Entry()
         self.entry.set_placeholder_text("Search or enter address")
         self.entry.set_hexpand(True)
-        self.entry.get_style_context().add_class("nura-url")
+        self.entry.get_style_context().add_class("vixen-url")
         try:
             self.entry.set_input_purpose(Gtk.InputPurpose.URL)
         except Exception:
@@ -206,7 +206,7 @@ class NuraBrowser:
         url_row.pack_start(self.entry, True, True, 0)
 
         self.go_btn = Gtk.Button(label="Go")
-        self.go_btn.get_style_context().add_class("nura-go")
+        self.go_btn.get_style_context().add_class("vixen-go")
         self.go_btn.set_size_request(92, 64)
         self.go_btn.set_can_focus(False)
         self.go_btn.connect("clicked", lambda *_args: self.navigate_current())
@@ -253,7 +253,7 @@ class NuraBrowser:
             settings.set_enable_smooth_scrolling(False)
             settings.set_enable_webgl(False)
             settings.set_user_agent(
-                "Mozilla/5.0 (Linux; Android 13; Nura YMP-A1) "
+                "Mozilla/5.0 (Linux; Android 13; Vixen YMP-A1) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/120.0.0.0 Mobile Safari/537.36"
             )
@@ -295,7 +295,7 @@ class NuraBrowser:
         if HAVE_DBUS and not DAEMON_MODE:
             try:
                 bus = dbus.SessionBus()
-                self.bus_name = dbus.service.BusName("org.nura.App.browser", bus)
+                self.bus_name = dbus.service.BusName("org.vixen.App.browser", bus)
                 self.bus = bus
                 self.control = BrowserControl(self, bus)
             except Exception as exc:
@@ -306,7 +306,7 @@ class NuraBrowser:
 
     def _nav_button(self, label, callback):
         btn = Gtk.Button(label=label)
-        btn.get_style_context().add_class("nura-nav")
+        btn.get_style_context().add_class("vixen-nav")
         btn.set_size_request(72, 58)
         btn.set_can_focus(False)
         btn.connect("clicked", lambda *_args: callback())
@@ -318,15 +318,15 @@ class NuraBrowser:
     def css(self):
         p = self.palette
         return f"""
-        #nura-window {{
+        #vixen-window {{
             background-color: {p['background']};
             color: {p['text']};
         }}
-        #nura-toolbar {{
+        #vixen-toolbar {{
             background-color: {p['surface']};
             border-bottom: 1px solid {p['border']};
         }}
-        button.nura-nav {{
+        button.vixen-nav {{
             background-image: none;
             background-color: {p['surface_low']};
             color: {p['text']};
@@ -342,18 +342,18 @@ class NuraBrowser:
             font-size: 30px;
             font-weight: normal;
         }}
-        button.nura-nav:hover {{
+        button.vixen-nav:hover {{
             background-color: {p['surface_alt']};
         }}
-        button.nura-nav:active, button.nura-nav:checked {{
+        button.vixen-nav:active, button.vixen-nav:checked {{
             background-color: {p['surface_selected']};
             border-color: {p['accent']};
             color: {p['accent']};
         }}
-        button.nura-nav:disabled {{
+        button.vixen-nav:disabled {{
             opacity: 0.35;
         }}
-        button.nura-go {{
+        button.vixen-go {{
             background-image: none;
             background-color: {p['accent']};
             color: {p['knob']};
@@ -369,11 +369,11 @@ class NuraBrowser:
             font-size: 26px;
             font-weight: bold;
         }}
-        button.nura-go:active {{
+        button.vixen-go:active {{
             background-color: {p['surface_selected']};
             color: {p['accent']};
         }}
-        entry.nura-url {{
+        entry.vixen-url {{
             background-image: none;
             background-color: {p['background']};
             color: {p['text']};
@@ -385,10 +385,10 @@ class NuraBrowser:
             box-shadow: none;
             caret-color: {p['accent']};
         }}
-        entry.nura-url:focus {{
+        entry.vixen-url:focus {{
             border-color: {p['accent']};
         }}
-        entry.nura-url selection {{
+        entry.vixen-url selection {{
             background-color: {p['accent']};
             color: {p['knob']};
         }}
@@ -444,7 +444,7 @@ h1 {{ margin:0 0 14px; font-size:32px; font-weight:600; color:{p['text']}; }}
 p {{ margin:0; font-size:20px; line-height:1.5; color:{p['text_muted']}; }}
 </style></head>
 <body><div class="card">
-<h1>Nura <span class="accent">Browser</span></h1>
+<h1>Vixen <span class="accent">Browser</span></h1>
 <p>Enter a website or search query in the address bar above.</p>
 </div></body></html>"""
 
@@ -642,17 +642,17 @@ if HAVE_DBUS:
     class BrowserControl(dbus.service.Object):
         def __init__(self, app, bus):
             self.app = app
-            super().__init__(bus, "/org/nura/App")
+            super().__init__(bus, "/org/vixen/App")
 
-        @dbus.service.method("org.nura.App", in_signature="", out_signature="i")
+        @dbus.service.method("org.vixen.App", in_signature="", out_signature="i")
         def BackMode(self):
             return 1 if self.app.view.can_go_back() else 0
 
-        @dbus.service.method("org.nura.App", in_signature="", out_signature="b")
+        @dbus.service.method("org.vixen.App", in_signature="", out_signature="b")
         def CanGoBack(self):
             return bool(self.app.view.can_go_back())
 
-        @dbus.service.method("org.nura.App", in_signature="", out_signature="b")
+        @dbus.service.method("org.vixen.App", in_signature="", out_signature="b")
         def GoBack(self):
             if not self.app.view.can_go_back():
                 return False
@@ -663,13 +663,13 @@ if HAVE_DBUS:
             self.app.go_back()
             return False
 
-        @dbus.service.method("org.nura.App", in_signature="", out_signature="b")
+        @dbus.service.method("org.vixen.App", in_signature="", out_signature="b")
         def CloseApp(self):
             return False
 
 
 def main():
-    app = NuraBrowser()
+    app = VixenBrowser()
     Gtk.main()
     return 0
 

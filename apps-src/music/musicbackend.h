@@ -8,9 +8,9 @@
  *  - Folder-based library scan + cached folder/track counts and cover art URLs.
  *  - GStreamer playbin/pipewiresink playback queue (folder queue, shuffle,
  *    loop off/all/one, seek, directional track-change notifications).
- *  - MPRIS service org.mpris.MediaPlayer2.nura (media hardware keys/desktop).
- *  - App control service org.nura.App.music (BackMode/GoBack/CloseApp/ShowUi)
- *    matching the universal protocol documented in /opt/nura-qt/docs/APPS.md.
+ *  - MPRIS service org.mpris.MediaPlayer2.vixen (media hardware keys/desktop).
+ *  - App control service org.vixen.App.music (BackMode/GoBack/CloseApp/ShowUi)
+ *    matching the universal protocol documented in /opt/vixen-qt/docs/APPS.md.
  *
  * UI lifecycle is managed by main.cpp: showUiRequested creates the QML engine,
  * hideUiRequested destroys it while playback/MPRIS continue in this object.
@@ -24,7 +24,7 @@
 #include <QString>
 #include <QTimer>
 #include <QList>
-#include "nura-theme.h"
+#include "vixen-theme.h"
 #include <gst/gst.h>
 
 class QDBusVirtualObject;
@@ -222,5 +222,5 @@ private:
     QDBusVirtualObject *m_control = nullptr;
     QSettings *m_themeSettings = nullptr;
     QFileSystemWatcher *m_themeWatcher = nullptr;
-    NuraTheme m_theme;
+    VixenTheme m_theme;
 };

@@ -35,7 +35,7 @@ TerminalBackend::TerminalBackend(QObject *parent)
 {
     m_decoder = new QStringDecoder(QStringDecoder::Utf8);
 
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString themeDir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(themeDir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -77,7 +77,7 @@ void TerminalBackend::loadTheme()
     m_themeSettings->sync();
     const QString rawAccent = m_themeSettings->value(QStringLiteral("accent"), QStringLiteral("orange")).toString();
     const QString rawBackground = m_themeSettings->value(QStringLiteral("background"), QStringLiteral("accent")).toString();
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.light != m_theme.light ||
@@ -126,14 +126,14 @@ bool TerminalBackend::spawnShell()
         ::chdir(home.constData());
         setEnv("TERM", "xterm-256color");
         setEnv("COLORTERM", "truecolor");
-        setEnv("TERM_PROGRAM", "NuraTerminal");
+        setEnv("TERM_PROGRAM", "VixenTerminal");
         setEnv("LANG", "C.UTF-8");
         setEnv("LC_ALL", "C.UTF-8");
         setEnv("HOME", QDir::homePath().toLocal8Bit().constData());
         setEnv("USER", "root");
         setEnv("LOGNAME", "root");
         setEnv("SHELL", "/bin/bash");
-        setEnv("PS1", "\\u@nura:\\w\\$ ");
+        setEnv("PS1", "\\u@vixen:\\w\\$ ");
         setEnv("PS2", "> ");
         ::execl("/bin/bash", "bash", "--noprofile", "--norc", "-i", (char *)nullptr);
         _exit(127);

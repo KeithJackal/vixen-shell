@@ -12,7 +12,7 @@
 NotesBackend::NotesBackend(QObject *parent)
     : QObject(parent)
 {
-    m_themeSettings = new QSettings(QStringLiteral("Nura"), QStringLiteral("nura-settings"), this);
+    m_themeSettings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString dir = QFileInfo(m_themeSettings->fileName()).absolutePath();
     QDir().mkpath(dir);
     m_themeWatcher = new QFileSystemWatcher(this);
@@ -27,11 +27,11 @@ NotesBackend::~NotesBackend() = default;
 
 QString NotesBackend::notesFilePath() const
 {
-    const QString overridePath = qEnvironmentVariable("NURA_NOTES_FILE");
+    const QString overridePath = qEnvironmentVariable("VIXEN_NOTES_FILE");
     if (!overridePath.isEmpty())
         return overridePath;
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                        + QStringLiteral("/Nura");
+                        + QStringLiteral("/Vixen");
     QDir().mkpath(dir);
     return dir + QStringLiteral("/notes.txt");
 }
@@ -71,7 +71,7 @@ void NotesBackend::loadTheme()
     m_themeSettings->sync();
     const QString rawAccent = m_themeSettings->value(QStringLiteral("accent"), QStringLiteral("orange")).toString();
     const QString rawBackground = m_themeSettings->value(QStringLiteral("background"), QStringLiteral("accent")).toString();
-    const NuraTheme theme = nuraMakeTheme(rawAccent, rawBackground);
+    const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.accentColor != m_theme.accentColor ||

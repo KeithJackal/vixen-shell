@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Vixen browser launcher.
 # On YMP-A1, uses libhybris/Mali EGL and GTK GLES; on generic Linux, inherits
-# the system Mesa/EGL environment. Works from /opt/nura-qt/apps or a staged
+# the system Mesa/EGL environment. Works from /opt/vixen-qt/apps or a staged
 # standalone data directory.
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DATA_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
-export NURA_DATA_DIR="${NURA_DATA_DIR:-$DATA_ROOT}"
+export VIXEN_DATA_DIR="${VIXEN_DATA_DIR:-$DATA_ROOT}"
 if [ -d /opt/mali/lib ]; then
     export LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib
     export HYBRIS_LINKER_DIR=/opt/mali/lib/libhybris/linker
@@ -23,4 +23,4 @@ export GDK_BACKEND=wayland
 export GTK_IM_MODULE=wayland
 export NO_AT_BRIDGE=1
 export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-exec /usr/bin/python3 "$HERE/nura-browser.py" "$@"
+exec /usr/bin/python3 "$HERE/vixen-browser.py" "$@"
