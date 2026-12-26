@@ -1,0 +1,3 @@
+Status bar SVG icons. wifi-on/off content is vertically centered inside the
+32x32 viewBox (visible 20.5 units tall); rendered at 36 px in the status bar so
+its visual height matches the 30 px clock glyphs. Bluetooth rendered at 32 px.

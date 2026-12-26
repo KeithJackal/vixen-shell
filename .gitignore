@@ -1,0 +1,12 @@
+# Build outputs and staged runtime trees
+/build/
+/dist/
+*.o
+*.so
+*.a
+*.swp
+*.swo
+*~
+.DS_Store
+__pycache__/
+*.pyc

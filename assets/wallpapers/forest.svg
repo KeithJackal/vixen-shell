@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280" viewBox="0 0 720 1280">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#03110e"/>
+      <stop offset="0.42" stop-color="#0a2a20"/>
+      <stop offset="0.75" stop-color="#134534"/>
+      <stop offset="1" stop-color="#071b15"/>
+    </linearGradient>
+    <radialGradient id="mist" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#8cf3c8" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#3bb78f" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#0a2a20" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leaf1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#64e6ad" stop-opacity="0.58"/>
+      <stop offset="0.5" stop-color="#2fb582" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#1c7b65" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="leaf2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c8f59a" stop-opacity="0.34"/>
+      <stop offset="0.5" stop-color="#50c98f" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#18705a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tree" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e3d2d"/>
+      <stop offset="1" stop-color="#03100c"/>
+    </linearGradient>
+    <linearGradient id="tree2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#08251b"/>
+      <stop offset="1" stop-color="#010806"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="1280" fill="url(#bg)"/>
+  <circle cx="500" cy="300" r="330" fill="url(#mist)"/>
+  <path d="M-80 220 C 90 80 250 270 430 160 C 560 82 660 120 800 30 L 800 230 C 640 330 500 270 370 350 C 200 455 60 330 -80 430 Z" fill="url(#leaf1)"/>
+  <path d="M-60 510 C 120 360 280 540 450 420 C 580 330 690 380 790 300 L 790 410 C 630 500 500 470 380 560 C 220 680 100 590 -60 690 Z" fill="url(#leaf2)"/>
+  <path d="M300 1280 L330 990 C 320 930 280 900 255 870 C 310 880 340 915 352 950 C 358 900 390 870 430 850 C 405 895 388 930 386 980 L400 1280 Z" fill="#061a13" opacity="0.8"/>
+  <g fill="#082a1f">
+    <path d="M0 1010 L95 800 L190 1010 Z"/>
+    <path d="M115 1050 L225 760 L335 1050 Z"/>
+    <path d="M420 1020 L535 780 L650 1020 Z"/>
+    <path d="M560 1080 L665 850 L770 1080 Z"/>
+  </g>
+  <path d="M0 1090 C 90 1020 160 1040 240 1095 C 330 1155 430 1030 540 1040 C 630 1048 680 1095 720 1070 L 720 1280 L 0 1280 Z" fill="url(#tree)"/>
+  <path d="M0 1170 C 120 1120 230 1140 340 1180 C 450 1220 560 1130 720 1160 L 720 1280 L 0 1280 Z" fill="url(#tree2)"/>
+  <g fill="#d4ffe4">
+    <circle cx="128" cy="160" r="1.5" opacity="0.45"/>
+    <circle cx="596" cy="210" r="1.4" opacity="0.45"/>
+    <circle cx="420" cy="94" r="1.2" opacity="0.35"/>
+    <circle cx="232" cy="392" r="1.2" opacity="0.28"/>
+  </g>
+</svg>

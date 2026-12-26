@@ -1,0 +1,226 @@
+# Vixen Shell
+
+Vixen is the mobile Qt 6 Quick / Qt Wayland Compositor shell used by Nura on
+the Meizu/YMP-A1 (MT6755, 720×1280 fbdev, Mali-T860 via libhybris). This
+repository distributes the **shell itself** — compositor host, QML desktop UI,
+themes, icons, wallpapers, virtual-keyboard style and optional app launchers —
+as a standalone, fully open-source project.
+
+Current version: **Vixen 1.4.0** (`src/shell-identity.h`).
+
+The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
+the **AArch64** target hardware. The device build uses the exact same source
+files and build script as desktop builds, so debugging and feature development
+stay in one tree with no device-only fork.
+
+## Features
+
+- Qt Quick + Qt Wayland Compositor home screen at 720×1280: status bar, app
+  tiles, optional full-bleed wallpaper, now-playing integration, lock screen,
+  power menu, Quick Settings, virtual keyboard, volume/media OSDs and
+  gesture-driven app switching.
+- Theme engine with six accents (orange, blue, green, violet, pink, red) and
+  accent/black/light background modes; shared `NuraTheme` palette consumed by
+  every shell surface.
+- Foreground Wayland app lifecycle with the `org.nura.App.<id>` D-Bus control
+  protocol and `org.nura.Shell` service (documented in `docs/APPS.md`).
+- Hardware-aware `NuraSystem` backend:
+  - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
+    detection, sysfs battery/charging, libhybris/Mali client environment,
+    Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
+    NetworkManager and WirePlumber integrations.
+  - **Generic Linux (x86_64/AArch64):** asset directory resolved relative to
+    the executable, standard `/sys/class/backlight/*` and
+    `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
+    graceful no-ops when device hardware or desktop services are absent.
+- Optional app binaries dropped into `<data-dir>/apps/` are launched with the
+  historical `/opt/nura-qt/apps/...` command lines rewritten to the resolved
+  data directory automatically.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/main.cpp` | Native entry point: QQuickWindow setup, NuraSystem context object, QML loading, optional raw framebuffer splash hold. |
+| `src/nurasystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
+| `src/nura-paths.h` | Documented runtime path resolution (device `/opt/nura-qt` or standalone prefix; runtime/log/debug fallbacks). |
+| `src/nura-theme.h` | Shared Vixen color/theme derivation functions. |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.0`). |
+| `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
+| `qml/NuraMotion.js`, `qml/NuraContextTransition.qml` | Shared motion contract and context-menu transition helper. |
+| `qml/QtQuick/VirtualKeyboard/Styles/nura/` | Custom Nura virtual-keyboard style (themed live). |
+| `assets/icons/` | SVG icon set, including light-theme accent variants. |
+| `assets/wallpapers/` | Built-in SVG wallpapers. |
+| `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
+| `apps/` | Optional app drop-in directory + protocol note. |
+| `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
+| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`. |
+
+## Building
+
+Requirements on the build host:
+
+- Linux with a C++17 compiler, `make`-free direct compile (only `build.sh`),
+  `pkg-config`, and Qt 6 `moc`.
+- Qt 6 development modules: `Qt6Core`, `Qt6Gui`, `Qt6Qml`, `Qt6Quick`,
+  `Qt6DBus`, and runtime QML modules `QtQuick.Controls`, `QtQuick.Effects`,
+  `QtWayland.Compositor` (+ `XdgShell`), `QtQuick.VirtualKeyboard`.
+- On Arch Linux for example: `qt6-base qt6-declarative qt6-wayland
+  qt6-virtualkeyboard qt6-svg qt6-shadertools` (plus base dev tools).
+- On Debian/Ubuntu: Qt 6 development packages for base, declarative, wayland,
+  virtualkeyboard and shaders, plus `pkg-config` and `g++`.
+
+Build and stage for the host architecture:
+
+```sh
+./build.sh --arch x86_64
+```
+
+Build for the Meizu/YMP-A1 target (AArch64):
+
+```sh
+./build.sh --arch aarch64
+```
+
+The script produces:
+
+```text
+build/<arch>/moc_nurasystem.cpp      generated Qt meta-object source
+dist/<arch>/bin/nura-shell           shell executable
+dist/<arch>/share/nura-vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/, apps/)
+```
+
+`--clean` removes previous `build/<arch>` and `dist/<arch>` first;
+`--arch host` selects `x86_64` or `aarch64` from `uname -m`.
+
+### AArch64 / YMP-A1 cross build
+
+`build.sh --arch aarch64` uses the project's existing `mali-build` Docker
+container when available (Alpine AArch64 musl cross compiler + Qt 6.12.1
+headers/libs and Wayland sysroot under `/build`). Override the container name
+with `NURA_BUILD_CONTAINER`. To use another cross toolchain without Docker:
+
+```sh
+AARCH64_CXX=aarch64-linux-gnu-g++ \
+AARCH64_QT_INCLUDE=/path/to/aarch64/qt6/include \
+AARCH64_QT_LIBDIR=/path/to/aarch64/qt6/lib \
+NURA_BUILD_CONTAINER=none ./build.sh --arch aarch64 --clean
+```
+
+The script links the same Qt 6 modules as the device build
+(`Qt6Quick`, `Qt6Qml`, `Qt6Gui`, `Qt6DBus`, `Qt6Core`) and targets the YMP-A1
+Qt 6.12.1 ABI. The output binary includes all target hardware hooks at
+runtime; no separate device-only source tree is required.
+
+### Deploying to the YMP-A1 device (existing workflow)
+
+The standalone tree is drop-in compatible with the device's current
+`/opt/nura-qt` layout: no session-script changes, version bump, or separate
+device fork are needed. For a normal update:
+
+```sh
+./build.sh --arch aarch64
+# copy binary, headers/sources and shell QML to the device
+scp dist/aarch64/bin/nura-shell root@<device>:/opt/nura-qt/nura-shell.new
+scp src/main.cpp src/nurasystem.cpp src/nurasystem.h src/nura-paths.h \
+    src/nura-theme.h src/shell-identity.h root@<device>:/opt/nura-qt/src/
+scp qml/shell.qml root@<device>:/opt/nura-qt/shell.qml
+# then on device: chmod +x /opt/nura-qt/nura-shell.new &&
+#   mv /opt/nura-qt/nura-shell.new /opt/nura-qt/nura-shell
+```
+
+Copy `qml/QtQuick/VirtualKeyboard/Styles/nura/style.qml` and any changed
+icons/boot assets to the same relative paths under `/opt/nura-qt/` when those
+files are updated. The existing manual device compile command in
+`docs/BUILD.md` continues to work after adding `nura-paths.h` to
+`/opt/nura-qt/src/`; `NuraPaths` resolves `/opt/nura-qt` automatically.
+
+## Running
+
+From the staged build tree:
+
+```sh
+./dist/x86_64/bin/nura-shell
+# or on target:
+./dist/aarch64/bin/nura-shell
+```
+
+`main.cpp` resolves the runtime data directory in this order (see
+`src/nura-paths.h`):
+
+1. `NURA_DATA_DIR` environment variable if set.
+2. `<exe-dir>/../share/nura-vixen` when it contains `shell.qml` (staged
+   standalone layout above).
+3. `/opt/nura-qt` when it contains `shell.qml` (YMP-A1 device layout; all
+   existing session scripts and paths remain unchanged).
+4. Fallback relative `<exe-dir>/../share/nura-vixen`.
+
+On the device the session script starts `/opt/nura-qt/nura-shell` with the
+existing Qt EGLFS/libhybris environment, so deploying the AArch64 binary to
+`/opt/nura-qt/nura-shell` is identical to the existing workflow. On a desktop
+choose an appropriate `QT_QPA_PLATFORM` for your session (for example
+`wayland`, `xcb`, `eglfs`, or `offscreen` for a headless smoke test). The shell
+creates the nested Wayland socket `wayland-nura` for its client apps.
+
+Optional environment overrides (useful for tests and desktop setups):
+
+| Variable | Effect |
+| --- | --- |
+| `NURA_DATA_DIR` | Explicit runtime asset directory. |
+| `NURA_SHELL_QML` | Load a specific `shell.qml` path during development. |
+| `NURA_DEBUG_DIR` | Debug marker directory (defaults to `/run/nura-debug` on device/root, runtime dir otherwise). |
+| `NURA_RUN_DIR` | State file directory for `nura-qt-backlight-saved`/`nura-qt-session-stop`. |
+| `NURA_LOG_DIR` | Per-app log directory (default `/var/log` on device, runtime logs dir otherwise). |
+| `NURA_BACKLIGHT_DIR` | Explicit backlight/LED sysfs directory. |
+| `NURA_BATTERY_DIR` | Explicit battery power-supply sysfs directory. |
+| `NURA_SETTINGS_CONF` | Config file used by `assets/boot/update-splash-links.sh`. |
+| `QSG_RENDER_LOOP` | Override the default `basic` render loop. |
+| `NURA_IDLE_TIMEOUT` | Override default idle timeout seconds on first run. |
+
+Settings are stored through `QSettings("Nura", "nura-shell")` and
+`QSettings("Nura", "nura-settings")` (on the device: `/root/.config/Nura/`;
+on a desktop user session: `$XDG_CONFIG_HOME/Nura/`).
+
+## Hardware adaptation notes
+
+- **YMP-A1 target:** writes both `/sys/class/leds/lcd-backlight/brightness`
+  and `/sys/class/backlight/lcd-backlight/brightness`; prefers
+  `/sys/class/power_supply/{battery,ac,usb}`; scans `/sys/class/input` for
+  `ACCDET`; launches apps with `/opt/mali/lib` libhybris variables when that
+  directory exists; paints `boot/boot-splash.raw` to `/dev/fb0` until the
+  first QML frame when present; invokes `boot/update-splash-links.sh` on theme
+  changes for initramfs theme matching.
+- **Generic Linux:** falls back to the first `/sys/class/backlight/*` device
+  and scans `/sys/class/power_supply` for Battery/Mains/USB entries; skips
+  Mali/libhybris environment injection; keeps debug/runtime/log files in
+  user-writable XDG runtime locations; starts without `/dev/fb0` or raw boot
+  splash; app binaries are optional.
+- **App compatibility:** the `org.nura.App.<id>` D-Bus/`org.nura.Shell`
+  contracts are unchanged. Apps live in `<data-dir>/apps/` (on device
+  `/opt/nura-qt/apps/`); see `docs/APPS.md` and `apps/README.md`.
+
+## Documentation and code comments
+
+- [`docs/README.md`](docs/README.md) — documentation index.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot/session flow, display
+  and GPU stack, shell layers, gestures, connectivity, power model.
+- [`docs/APPS.md`](docs/APPS.md) — app launch lifecycle, D-Bus protocols, app
+  contracts.
+- [`docs/SESSION.md`](docs/SESSION.md) — startup scripts, supervisor, debug
+  controls, boot splash, hardware paths.
+- [`docs/BUILD.md`](docs/BUILD.md) — cross-build environment and device deploy
+  workflow (for the full Nura OS image).
+- [`docs/SNAPSHOT.md`](docs/SNAPSHOT.md) — snapshot and flashable ROM workflow.
+
+Code is documented in-file for human readers: `src/nura-paths.h` explains
+path resolution; `src/nurasystem.h` documents the QML backend contract;
+`src/nurasystem.cpp` documents each poller, hardware abstraction, D-Bus
+protocol and app lifecycle; `src/main.cpp` documents the host startup and
+splash handshake; `qml/shell.qml` documents the compositor layering and state
+machine. License identifiers are included at the top of source files.
+
+## License
+
+Vixen shell code, QML, artwork and documentation are MIT-licensed; see
+[LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for the Qt-derived virtual
+keyboard style header and runtime dependency notes.
