@@ -1497,10 +1497,12 @@ void VixenSystem::screenWake()
         restartIdleTimer();
         return;
     }
-    // Resume the display and restore the all-big-core UI policy before the
-    // backlight fades up; the panel stays dark while the LCM resumes.
-    setDisplayPower(true);
+    // Stop the screen-off suspend loop and restore the all-big-core UI policy
+    // BEFORE resuming the display: the fb0/blank unblank call blocks for the
+    // ~660 ms LCM init sequence, which previously let vixen-suspend re-suspend
+    // mid-wake (screen flashes/fails to wake).
     applyScreenPowerPolicy(QStringLiteral("screen-on"));
+    setDisplayPower(true);
     int raw = m_backlightRawBeforeOff;
     if (m_debugForceMaxBrightness || raw <= 0) {
         int maxv = readBacklightValue(QStringLiteral("max_brightness"));
