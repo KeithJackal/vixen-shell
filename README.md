@@ -11,12 +11,30 @@ project.
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.4.3** (`src/shell-identity.h`).
+Current version: **Vixen 1.4.4** (`src/shell-identity.h`).
 
-Vixen 1.4.3 is the unified standalone release: it includes the complete 1.4.2
+Vixen 1.4.4 is the unified standalone release: it includes the complete 1.4.2
 standalone feature set (dynamic aspect-aware scaling, host hardware detection
-and the GPU acceleration debug toggle) together with the 1.4.3 status-bar,
-brightness-slider and device power/connectivity integration.
+and the GPU acceleration debug toggle), the 1.4.3 status-bar, brightness-slider
+and device power/connectivity integration, and the 1.4.4 lockscreen, Quick
+Settings and global overlay motion updates.
+
+New in 1.4.4:
+- Lockscreen status row under the date (left-aligned): Wi-Fi, Bluetooth and an
+  icon-only battery (disabled radios stay grey; the charging bolt slides/fades
+  in from the left). The bottom charge row shows only the percentage while
+  discharging and keeps `· Charging` while charging.
+- Quick Settings battery redesign: percentage is vertically centred against
+  the battery icon; when plugged in, the current connection mode (`USB` or
+  `AC`) appears underneath, right-aligned, with both lines animating their
+  recentering as connection state changes.
+- Global overlay scale+fade motion rule in `VixenMotion.js` shared through
+  `VixenOverlay.qml` / `VixenPopupCard.qml`: scale `0.92 → 1` + fade in over
+  170 ms `OutCubic`, scale `1 → 0.94` + fade out over 130 ms `InCubic`,
+  applied to the power menu, Files/Settings dialogs and overlays, and OSDs
+  (media/volume) instead of their old vertical slide.
+- Fixed USB/AC power-source detection in `VixenSystem::pollBattery()` (the
+  unqualified call resolved to the member getter instead of the sysfs detector).
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
 the **AArch64** target hardware. The device build uses the exact same source
@@ -32,6 +50,14 @@ stay in one tree with no device-only fork.
 - Theme engine with six accents (orange, blue, green, violet, pink, red) and
   accent/black/light background modes; shared `VixenTheme` palette consumed by
   every shell surface.
+- **Lockscreen and Quick Settings status:** the lockscreen shows a left-anchored
+  Wi-Fi/Bluetooth/icon-only battery row below the date, with a slide/fade
+  charging bolt and charging-only text in the bottom row. Quick Settings centres
+  the battery percentage against the icon and shows `USB`/`AC` underneath when
+  plugged in, animating both lines back to vertical centre when unplugged.
+- **Global overlay motion:** shared scale-and-fade popup transitions
+  (`VixenOverlay` / `VixenPopupCard`) drive the power menu, OSDs and bundled
+  app dialogs/overlays consistently.
 - **Status bar and brightness polish:** while charging, a themed bolt icon
   slides in from the right of the battery with a fade while the battery and
   radio icons shift smoothly to make room (and slides/fades back out when
@@ -101,10 +127,11 @@ Browser                    |  Notes                    |  Terminal
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.3`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.4`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
-| `qml/VixenMotion.js`, `qml/VixenContextTransition.qml` | Shared motion contract and context-menu transition helper. |
+| `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
+| `qml/VixenContextTransition.qml` | Shared forward context-menu transition helper. |
 | `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
 | `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
 | `qml/QtQuick/VirtualKeyboard/Styles/vixen/` | Custom Vixen virtual-keyboard style (themed live). |

@@ -1,11 +1,18 @@
 # Vixen Qt Wayland desktop — Vixen shell developer documentation
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
-running on the Nura YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
-The custom Qt shell is **Vixen** (current version **1.4.3**, defined in
+running on the Vixen/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
+The custom Qt shell is **Vixen** (current version **1.4.4**, defined in
 `/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
+
+**Vixen 1.4.4** adds the lockscreen Wi-Fi/Bluetooth/battery status row,
+streamlined lockscreen charging text, Quick Settings percentage + USB/AC
+connection mode display with animated recentering, a shared overlay scale/fade
+motion rule (`VixenMotion.js`, `VixenOverlay.qml`, `VixenPopupCard.qml`) used
+by system popups, app dialogs and OSDs, and fixes USB/AC power-source
+detection in `pollBattery()`.
 
 ## Documents
 
@@ -55,10 +62,14 @@ rendering, build environment and snapshot procedure.
 | `/usr/local/sbin/vixen-session-supervisor` | Python daemon supervisor |
 | `/usr/local/sbin/vixen-debugctl` | Runtime debug controls (small cores, max clock/brightness, USB data/charging, XFCE exit, reboot) |
 | `/usr/local/bin/headphone-daemon` | ACCDET jack → ALSA routing daemon |
-| `/usr/local/bin/vixen-wmt-daemon` | MT6755 CONNSYS/WMT init, ROM patch loader, WiFi power |
+| `/usr/local/sbin/vixen-connectivity` | On-demand CONNSYS/WiFi/BT daemon and power control (preference-gated) |
+| `/opt/vixen-qt/apps/vixen-settings` | Settings backend detects `/dev/wmtdetect` so WiFi/BT toggles work while CONNSYS is powered down |
+| `/usr/local/bin/vixen-wmt-daemon` | MT6755 CONNSYS/WMT init, ROM patch loader, WiFi power (only when requested) |
 | `/usr/local/bin/vixen-bt-daemon` | `/dev/vhci` ↔ `/dev/stpbt` HCI bridge + `hci0` rfkill power follower |
-| `/etc/local.d/80-connectivity.start` | Starts WMT connectivity daemon at boot (after `/vendor` mount) |
-| `/etc/local.d/81-vixen-bt.start` | Starts Bluetooth HCI bridge daemon at boot |
+| `/usr/local/sbin/vixen-power-policy` | Screen-off/on CPU+HPS policy and suspend-loop control |
+| `/usr/local/sbin/vixen-suspend` | Battery-only screen-off suspend-to-RAM loop |
+| `/etc/local.d/80-connectivity.start` | Calls `vixen-connectivity boot` after `/vendor` mount |
+| `/etc/local.d/81-vixen-bt.start` | Calls `vixen-connectivity bt-on-if-enabled` at boot |
 | `/etc/local.d/82-bluez.start` | Starts BlueZ `bluetoothd` (device pairing/connections) at boot |
 | `/etc/profile.d/99-vixen-qt-tty1.sh` | Starts `start-vixen-qt` on tty1 login |
 
@@ -69,10 +80,13 @@ rendering, build environment and snapshot procedure.
   flash, erase or overwrite either copy (nor preloader/boot0).
 - **Normal boot:** `para` (`/dev/mmcblk0p2`, 512 KiB) contains
   `boot-recovery`, so LK loads the OS boot image from `recovery`
-  (`/dev/mmcblk0p1`, 16 MiB): kernel #22 + tailored initramfs
-  (`vixen-recovery-vixen-splash.img`). `recovery` is therefore Vixen's boot
-  partition, not the bootloader; it is also the slot TWRP would occupy, which
-  is why TWRP is not used.
+  (`/dev/mmcblk0p1`, 16 MiB): kernel #25 + tailored initramfs with the
+  subpartition-rescan/udev-settle boot fix (`vixen-recovery-splash.img`,
+  identical to `vixen-recovery-splash-subpartfix.img`, 14,956,544 bytes,
+  sha256 `615f8a1d…`; pre-fix kernel #25 image retained as
+  `vixen-recovery-splash-gpuclkfix.img`, sha256 `d195e349…`). `recovery` is
+  therefore Vixen's boot partition, not the bootloader; it is also the slot
+  TWRP would occupy, which is why TWRP is not used.
 - **Stock partitions:** `boot` (`/dev/mmcblk0p20`, 16 MiB) remains the stock
   Android boot image and is unused by Vixen. `vendor` (`p27`) and `system`
   (`p28`) are mounted read-only for firmware/Mali; `cache` (`p29`) is unused.
@@ -94,11 +108,16 @@ rendering, build environment and snapshot procedure.
 - Compositor renders through Mali-T860 EGL/GLES via libhybris fbdev with
   double-buffered `FBIOPAN_DISPLAY`; Wayland clients also render via Mali GPU
   (libhybris Wayland EGL + `android_wlegl` gralloc buffer sharing).
+- Reliable boot: recovery p1 initramfs retries the loop partition rescan and
+  caps initramfs `udevadm settle` at 2 s after waiting for udevd readiness, so
+  intermittent loop/udev races cannot leave the display black in the
+  postmarketOS debug shell or stall boot for 120 s. Verified over repeated
+  normal reboots and the XFCE → reboot path.
 - Seamless boot splash: recovery p1 initramfs hides kernel/console logs,
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
-  `Version 1.4.3` line right-aligned below it) to both framebuffer pages; the
-  shell keeps that splash painted while QML loads, fades in "Powered by <OS name>" (from `/etc/os-release`)
+  `Version 1.4.4` line right-aligned below it) to both framebuffer pages; the
+  shell keeps that splash painted while QML loads, fades in "Powered by Vixen"
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
   background, white logo/version) and light (pure white background, black
@@ -176,9 +195,8 @@ rendering, build environment and snapshot procedure.
   in `/root/.config/Vixen/wallpapers/` and shown as Recent tiles, remaining
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
-  lists OS name/version from `/etc/os-release` (for example
-  `Nura edge · 3.18.119+ #22`), custom shell (`Vixen 1.4.3`), display
-  resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
+  lists OS name/version (`Nura edge · 3.18.119+ #25`), custom shell (`Vixen
+  1.4.4`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu
   (Settings → Debug tools) provides runtime-only test toggles: enable/disable
@@ -201,7 +219,7 @@ rendering, build environment and snapshot procedure.
   HCI setup completes as `MTK MT0326 #1`; BlueZ 5.88 `bluetoothd` runs from
   `/etc/local.d/82-bluez.start` and manages pairing/connections over system
   D-Bus; `bluetoothctl power on|off` powers the adapter (rfkill fallback)).
-  Kernel #22 has `CONFIG_BT`, `CONFIG_BT_HCIVHCI`, `CONFIG_RFKILL` enabled and
+  Kernel #25 has `CONFIG_BT`, `CONFIG_BT_HCIVHCI`, `CONFIG_RFKILL` enabled and
   an out-of-tree `rfcomm.ko` (`CONFIG_BT_RFCOMM=m`, RFCOMM TTY) is loaded by
   `/etc/local.d/82-bluez.start` so BlueZ registers HFP/HSP headset
   microphone profiles in addition to A2DP;
@@ -258,7 +276,16 @@ rendering, build environment and snapshot procedure.
   gaps >19 ms during the drag, holding 1508 MHz while scrolling and idling at
   871 MHz (vs ~30–45 fps/33 ms gaps when HPS offlined cores, and ~44 fps /
   34 ms p90 before the earlier render-loop/ACCDET fixes). Stock USB boost can
-  still request max frequency while USB-connected. Browser pages use Mali GPU
+  still request max frequency while USB-connected. Screen-off power now does
+  real display blanking through `/sys/class/graphics/fb0/blank`, leaves only
+  CPU4 online (HPS disabled), keeps CONNSYS unpowered when WiFi/BT are off,
+  loads the SPM PCM firmware (kernel #25), and on battery runs
+  `vixen-suspend` (`echo mem > /sys/power/state`) so the SoC enters
+  suspend-to-RAM instead of staying in DPIDLE; charging/USB keeps the suspend
+  loop idle for debugging. Kernel #25 also power-cycles the CST3xx touch
+  controller with display blank/unblank so touch is quiet while the panel is
+  off and re-initialises on wake, and releases the leaked generic kbase
+  `mfg_bg3d` clock so `MMPLL` is gated off during idle/suspend. Browser pages use Mali GPU
   WebKit compositing/rasterization (59 fps on the compositor/transform test vs
   the previous 30 fps software cap); WebGL/ANGLE remains disabled.
 

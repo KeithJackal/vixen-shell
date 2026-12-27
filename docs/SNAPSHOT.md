@@ -8,7 +8,9 @@
 - `latest` symlink in `/home/keith/ymp-snapshots/` points to the newest snapshot.
 - Naming convention: `vixen-ymp-a1-YYYY-MM-DD-<milestone>`; never modify old
   snapshots; create a new directory each time.
-- Current newest: `vixen-ymp-a1-2026-12-26-vixen-1.4.0`.
+- Current newest: `vixen-ymp-a1-2026-12-28-vixen-1.4.4` (the 1.4.3
+  `vixen-ymp-a1-2026-12-27-vixen-1.4.3-bootfix` snapshot was retired locally
+  and from SN570; 1.4.0 fallback snapshots remain).
 
 Each snapshot contains:
 
@@ -21,9 +23,12 @@ Each snapshot contains:
   untouched).
 - `device/boot.tar.zst` — `/boot` mount.
 - `images/` — recovery images/kernels/DTBs/DTS, fresh `p1-readback.txt`
-  (current recovery `vixen-recovery-vixen-splash.img`, kernel #22 `Image.gz-dtb-conn5`).
+  (current recovery `vixen-recovery-splash.img`, kernel #25
+  `Image.gz-dtb-gpuclkfix`; `vixen-recovery-splash-gpuclkfix.img` is the
+  pre-initramfs-fix kernel #25 image).
 - `kernel/` — updated vgdn source/toolchain/config/patches/running-config and
-  build logs for the flashed kernel (#22 `CONFIG_BT`/`BT_HCIVHCI`/`RFKILL`).
+  build logs for the flashed kernel (#25; SPM PCM retry, CST3xx touch
+  suspend/resume, Mali kbase mfg clock leak fix, plus connectivity config).
 - `research/` — audio/hardware research baseline.
 - `configs/device/` — live `etc/fstab`, `inittab`, `local.d`, `bluetooth`,
   `NetworkManager`, `pipewire`, `wireplumber`, `profile.d`, `usr/local`,
@@ -44,7 +49,7 @@ Each snapshot contains:
   rootfs/boot archives: `vixen-root.img.zst` (clean GPT subpartition
   image with `pmOS_boot` ext2 + `pmOS_root` ext4, same UUIDs/labels so the pmOS
   initramfs finds and auto-grows root to fill `userdata`), the matching
-  `vixen-recovery-vixen-splash.img`, and `flash-vixen-fastboot.sh`.
+  `vixen-recovery-splash.img` (boot-fixed p1 image), and `flash-vixen-fastboot.sh`.
   The script verifies `SHA256SUMS`, decompresses/checks the root image in a
   local ext4 temp directory, checks LK fastboot (`unlocked: yes`), then flashes
   only `recovery` (`p1`) and `userdata` (`p30`) via `fastboot flash recovery`
@@ -53,7 +58,7 @@ Each snapshot contains:
   Never touches boot/bootloader/preloader/para/vendor/system. TWRP is not
   used (it occupies `p1` and would be overwritten by Vixen).
 - `reflash/` — **fallback mtkclient/BROM on-demand reflash kit**: the same
-  `vixen-root.img.zst` + `vixen-recovery-vixen-splash.img` layout (built
+  `vixen-root.img.zst` + `vixen-recovery-splash.img` layout (built
   independently for this kit), a copy of the BROM handshake preloader
   `preloader_boot0.img` (passed only as `--preloader`, never written),
   `reflash-vixen.sh`, `README.md`, `MANIFEST.txt`, and `SHA256SUMS`.
@@ -76,8 +81,8 @@ Each snapshot contains:
   menu, or from Vixen using the kernel `RESTART2 "bootloader"` syscall), then
   run `fastboot/flash-vixen-fastboot.sh --yes` from the snapshot or SN570
   mirror (copy to local ext4 for decompression; ~4 GiB free). It verifies
-  checksums, writes `recovery` (`vixen-recovery-vixen-splash.img`, 14,958,592
-  bytes, sha256 `311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`)
+  checksums, writes `recovery` (`vixen-recovery-splash.img`, 14,956,544
+  bytes, sha256 `615f8a1d30c5f7a936817dc073c6c24771774456dda2d10b294818ad71e7e1ed`)
   and `userdata` via `fastboot -S 120M flash userdata …` sparse chunks. LK
   reports `unlocked: yes`, `secure: no`, `max-download-size` 128 MiB. Reboot
   and let initramfs grow the nested GPT/rootfs to fill `userdata` on first
@@ -99,12 +104,15 @@ Each snapshot contains:
 - `/opt/vixen-qt` is also available directly in `qt/opt/vixen-qt`; current libs
   and build sources in `mali/`/`qt/build-env.tar.zst`.
 - Verify recovery image readback with exact byte count and sha256 before relying
-  on it.
+  on it. The current p1 recovery image and `/boot/initramfs` both include the
+  subpartition-rescan retry (`blockdev --rereadpt` on the loop device) and
+  udevd readiness/2 s settle cap fixes that prevent the black-screen debug
+  shell and 120 s initramfs stall on reboot.
 
 ## Procedure for every new snapshot
 
 1. **Update docs first** in `/opt/vixen-qt/docs` and `/opt/vixen-qt/README` on the
-   device (and host working copy `/tmp/opencode/docs`):
+   device (and host working copy `/home/keith/vixen-docs/docs`):
    - Document any new feature/protocol/config/env/script/behaviour in the
      relevant doc (`ARCHITECTURE.md`, `APPS.md`, `SESSION.md`, `BUILD.md`).
    - Update the status/known-unfinished list in `README.md`.

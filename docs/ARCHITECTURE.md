@@ -6,7 +6,7 @@
 
 | Partition | Node | Size | Contents / role |
 |---|---|---|---|
-| `recovery` | `/dev/mmcblk0p1` | 16 MiB | **Vixen OS boot image**: kernel #22 + initramfs (`vixen-recovery-vixen-splash.img`, 14,958,592 bytes, sha256 `311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`). This is the slot flashed for normal boot and the same slot TWRP would occupy. |
+| `recovery` | `/dev/mmcblk0p1` | 16 MiB | **Vixen OS boot image**: kernel #25 + initramfs with subpartition-scan/udev timeout fixes (`vixen-recovery-splash.img`, identical to `vixen-recovery-splash-subpartfix.img`, 14,956,544 bytes, sha256 `615f8a1d30c5f7a936817dc073c6c24771774456dda2d10b294818ad71e7e1ed`). Pre-initramfs-fix kernel #25 image retained as `vixen-recovery-splash-gpuclkfix.img`. This is the slot flashed for normal boot and the same slot TWRP would occupy. |
 | `para` | `/dev/mmcblk0p2` | 512 KiB | Contains `boot-recovery`; directs LK to boot `p1`. Never wiped by the flash kits. |
 | `lk` / `lk2` | `/dev/mmcblk0p18` / `p19` | 1 MiB each | Little Kernel bootloader, identical copies. **Never flash.** |
 | `boot` | `/dev/mmcblk0p20` | 16 MiB | Stock Android boot image; unused by Vixen. **Never flash.** |
@@ -15,16 +15,22 @@
 | `userdata` | `/dev/mmcblk0p30` | ~10.6 GiB | Nested GPT: `pmOS_boot` (487 MiB ext2, `/boot`) + `pmOS_root` (~10.2 GiB ext4, `/`, auto-grown by initramfs to fill `userdata`). |
 
 Normal boot: **LK (`p18`/`p19`)** → reads `para` (`boot-recovery`) → loads
-`recovery` (`p1`) Android boot image (kernel #22 + tailored initramfs) →
+`recovery` (`p1`) Android boot image (kernel #25 + tailored initramfs) →
 initramfs maps `userdata` (`p30`) as `/dev/loop0` with nested `loop0p1`
 (`pmOS_boot`) and `loop0p2` (`pmOS_root`) → mounts root and starts OpenRC/Qt.
 `p1` is not the bootloader; the bootloader (`lk`/`lk2`) and `boot` (`p20`) are
 never touched by Vixen flashing. TWRP is deliberately not used because it also
 lives in `p1`, so flashing Vixen over TWRP always removes TWRP.
 
-`p1` was rebuilt by replacing only `init_2nd.sh` in the original root-owned
-cpio with CRC32 XZ (`cu`) and cmdline appended
-`quiet loglevel=0 logo.nologo vt.global_cursor_default=0`. With default
+`p1` was rebuilt by replacing `init_2nd.sh` in the original root-owned cpio
+with CRC32 XZ (`cu`) and cmdline appended
+`quiet loglevel=0 logo.nologo vt.global_cursor_default=0`. The initramfs also
+carries the boot-reliability fix: `mount_subpartitions` retries
+`blockdev --rereadpt` on the loop device when the kernel's initial loop
+partition scan fails silently (the 3.18 kernel ignores `BLKRRPART` errors), and
+`setup_udev` waits for udevd readiness while capping `udevadm settle` at 2 s
+instead of the 120 s default. This prevents intermittent black-screen boots
+into the postmarketOS debug shell and the 120 s udev settle stall. With default
 `bootLogs=false`, `init_2nd.sh` unbinds fbcon, sets backlight raw 128 and
 paints the active theme/accent Vixen splash (`boot-splash.raw` symlink) to
 both fb pages after mounting root, hiding kernel/console output. With
@@ -35,7 +41,7 @@ printk and dumps early dmesg, showing OpenRC/session console logs.
   raw splash before each shell start/restart unless boot logs are enabled.
   `vixen-shell` `main.cpp` keeps repainting the raw logo until QML's first
   `frameSwapped` calls `VixenSystem::notifyFirstFrame`; the QML `bootSplash`
-  overlay shows logo, fades in "Powered by <OS name>" (OS name from `/etc/os-release`), runs a three-dot loader and
+  overlay shows logo, fades in "Powered by Vixen", runs a three-dot loader and
   simultaneously crossfades to Home/shell over 450 ms. Soft reboot restarts
   shell/session loop and replays this animation. The MTK LED driver exposes
   two backlight sysfs nodes with separate caches (`/sys/class/leds/lcd-backlight`
@@ -166,7 +172,10 @@ module.
   periodic dropped frames. These are runtime `/proc` + sysfs settings only;
   no kernel or bootloader changes are made. While USB is connected the stock
   `PPM_POLICY_SYS_BOOST` USB boost can request max frequency; on battery
-  dynamic scaling runs normally.
+  dynamic scaling runs normally. On screen-off `vixen-power-policy` keeps
+  only CPU4 online (HPS disabled) and starts the suspend loop rather than
+  relying on DPIDLE alone; the screen-on path restores all four big cores
+  and the interaction tuning.
 
 ### Dynamic scaling / aspect policies
 
@@ -214,7 +223,7 @@ Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in
-`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.4.3"`,
+`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.4.4"`,
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 
@@ -465,14 +474,23 @@ short retries until services are ready; user toggles cancel pending apply
 generations. `vixen-wmt-daemon` reads `wifiEnabled` directly so it does not
 force Wi-Fi on at boot when the saved preference is off.
 
-- Kernel (image `#22`) builds the full MT6755 connectivity tree in-tree:
+- Kernel (image `#25`) builds the full MT6755 connectivity tree in-tree:
   `CONFIG_MTK_COMBO`, `CONFIG_MTK_COMBO_CHIP_CONSYS_6755`,
   `CONFIG_MTK_COMBO_WIFI`, `CONFIG_MTK_COMBO_BT`, `CONFIG_BT`,
   `CONFIG_BT_HCIVHCI`, `CONFIG_RFKILL`, `CONFIG_RD_XZ`. Recovery p1 carries
-  the kernel + patched battery DTB + XZ initramfs (`vixen-recovery-vixen-splash.img`;
-  earlier snapshots used `vixen-recovery-conn5.img`).
-- `/usr/local/bin/vixen-wmt-daemon` (started by `/etc/local.d/80-connectivity.start`
-  after `/vendor` is mounted) opens `/dev/wmtdetect`, queries the SoC chip id
+  the kernel + patched battery DTB + XZ initramfs (`vixen-recovery-splash.img`,
+  sha256 `615f8a1d…` with the subpartition/udev boot fixes; earlier snapshots
+  used `vixen-recovery-conn5.img`).
+- `/usr/local/sbin/vixen-connectivity` gates CONNSYS power from the persisted
+  radio preferences; `/etc/local.d/80-connectivity.start` and
+  `81-vixen-bt.start` call it at boot, and shell WLAN/BT toggles call it on
+  demand. With both radios disabled neither daemon starts and `pg_conn` stays
+  unpowered. Settings detects radio hardware through the always-present
+  `/dev/wmtdetect` node (plus wlan/hci/rfkill when powered) and uses the
+  persisted preference while the interface is down, so the Settings toggles
+  stay usable to power CONNSYS back up.
+- `/usr/local/bin/vixen-wmt-daemon` (started by `vixen-connectivity` after
+  `/vendor` is mounted) opens `/dev/wmtdetect`, queries the SoC chip id
   (`0x6755`), issues `SET_CHIP_ID` and `DO_MODULE_INIT`, opens `/dev/stpwmt`,
   sets BTIF full mode (`SET_STP_MODE 0x23`), and serves the kernel WMT command
   channel: it answers `srh_patch` by scanning `/vendor/firmware` for
@@ -494,7 +512,8 @@ force Wi-Fi on at boot when the saved preference is off.
   cleared and `hci0` up), blocked (`1`) clears its state while kernel rfkill
   closes the device. Kernel HCI setup completes as `MTK MT0326 #1`
   (`00:00:46:03:26:01`); `Settings`/`VixenSystem` toggle the same rfkill switch.
-  Log: `/var/log/vixen-bt.log`.
+  Log: `/var/log/vixen-bt.log`. `vixen-bt-daemon` only waits for `wlan0`
+  when `wifiEnabled=true`; BT-only startup works with Wi-Fi powered down.
 - WiFi is managed by NetworkManager + `wpa_supplicant`; `wlan0`/`p2p0` are
   created by the WLAN-GEN2 driver during WMT WiFi power-up. WiFi scan and BT
   HCI run concurrently over the shared BTIF/CONSYS transport.
@@ -523,7 +542,7 @@ force Wi-Fi on at boot when the saved preference is off.
   routing). Internal MTK sink volume stays 0.30; Bluetooth
   sink volume is independent. BT HFP/HSP headset/microphone profiles are
   enabled by the out-of-tree `rfcomm.ko` module loaded by
-  `/etc/local.d/82-bluez.start` (kernel #22 itself is unchanged); BlueZ
+  `/etc/local.d/82-bluez.start` (kernel #25 itself is unchanged); BlueZ
   advertises Handsfree Audio Gateway/Handsfree profiles without RFCOMM errors.
 
 ## 6. Power, lock screen and session state
@@ -534,8 +553,33 @@ force Wi-Fi on at boot when the saved preference is off.
     `VIXEN_IDLE_TIMEOUT` override).
   - `screenOff()` saves raw backlight to `/run/vixen-qt-backlight-saved`, stops
     idle timer, emits `screenOnChanged` and fades the backlight to 0 over
-    200 ms (16 ms smoothstep steps); `screenWake()` fades 0→saved raw over
-    220 ms, removes the saved file and restarts the idle timer.
+    200 ms (16 ms smoothstep steps); after the fade it writes one byte `"4"`
+    to `/sys/class/graphics/fb0/blank` (single syscall; fires the full FB
+    notifier chain to suspend LCM/DISP clocks, PPM lcmoff, vcorefs, WMT,
+    touch) and calls `/usr/local/sbin/vixen-power-policy screen-off`
+    (HPS off, collapse to CPU4, start battery-only suspend loop). `screenWake()`
+    writes `"0"` to `/sys/class/graphics/fb0/blank`, calls
+    `vixen-power-policy screen-on` (touch `/run/vixen-suspend.stop`, restore
+    CPUs 4–7 + interactive tuning), fades 0→saved raw over 220 ms, removes
+    the saved file and restarts the idle timer.
+  - `/usr/local/sbin/vixen-suspend` issues `echo mem > /sys/power/state`
+    when screen is off and USB is disconnected (skips/polls while charging);
+    this moves the device from DPIDLE/WFI to full suspend-to-RAM, with
+    `/run/vixen-suspend.stop` and the cleared backlight-saved marker as stop
+    signals on wake. Power key (PMIC EINT, `enable_irq_wake`) and RTC wake
+    the system. On battery this is the key endurance fix; USB-attached
+    screen-off stays awake for charging/RNDIS debugging.
+  - CST3xx touchscreen (kernel #25) follows the same display blank events:
+    `FB_EARLY_EVENT_BLANK`/powerdown disables the IRQ, asserts reset and
+    disables `vtouch`; `FB_EVENT_BLANK`/unblank queues resume work that
+    re-enables the regulator, re-runs the controller reset/start sequence and
+    re-enables the IRQ, preventing I2C storms while the LCM is off and keeping
+    touch responsive after every screen wake.
+  - Kernel #25 also fixes the leaked generic kbase first clock
+    (`CONFIG_ARCH_MT6755` skips the `of_clk_get()`/permanent enable): MT6755
+    platform callbacks already own the GPU clocks, so `mfg_bg3d`/`MMPLL` now
+    gate off when the GPU is idle and suspend no longer prints
+    `suspend warning: MMPLL is on!!!`.
   - Backlight PWM sync (fixes black-screen-after-splash): the MTK driver has
     separate LED-class and backlight-class caches for the same PWM.
     `writeBacklightRaw()` writes raw brightness to both

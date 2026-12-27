@@ -250,8 +250,8 @@ separate Debug submenu.
 - About info (`loadAboutInfo()` at construction, `about*` CONSTANT or
   properties): OS from `/etc/os-release` (`PRETTY_NAME`) plus
   `/proc/sys/kernel/osrelease` and kernel build number from `/proc/version`
-  (for example `Nura edge · 3.18.119+ #22`); custom shell name/version from
-  `shell-identity.h` (`Vixen 1.4.3`). Target hardware uses
+  (`Vixen edge · 3.18.119+ #22`); custom shell name/version from
+  `shell-identity.h` (`Vixen 1.4.4`). Target hardware uses
   `/sys/class/graphics/fb0/modes` for resolution and measures refresh once with
   `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); generic
   desktops fall back to `QScreen` geometry × devicePixelRatio, then
@@ -407,7 +407,7 @@ separate Debug submenu.
     accented backgrounds/elements with dark text.
   - About: section header (30 px title + accent divider) above Debug with
     InfoCell rows: OS (`aboutOsName · aboutOsVersion`), Custom shell
-    (`Vixen 1.4.3`), Resolution, Refresh rate, Internal storage, External
+    (`Vixen 1.4.4`), Resolution, Refresh rate, Internal storage, External
     storage (SD card), CPU, GPU.
   - Debug: a separate full-page submenu opened from the bottom "Debug"
     section ("Debug tools" card). The submenu has its own header (title + Back

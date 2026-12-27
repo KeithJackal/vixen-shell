@@ -595,7 +595,7 @@ void VixenSystem::pollBattery()
     const int pct = bat.isEmpty() ? -1 : readSysText(bat + QStringLiteral("/capacity")).toInt();
     const QString status = bat.isEmpty() ? QString() : readSysText(bat + QStringLiteral("/status"));
 
-    const QString source = powerSource();
+    const QString source = ::powerSource();
 
     if (pct != m_batteryPercent || status != m_batteryStatus || source != m_powerSource) {
         m_batteryPercent = pct;

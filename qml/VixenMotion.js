@@ -19,3 +19,15 @@ var contextPreviousFadeOpacity = 0.0
 var contextBackFadeDuration = 140
 var contextBackFadeMinOpacity = 0.72
 var contextBackFadeMaxDistance = 240
+
+/*
+ * Global overlay/popup motion rule.
+ * Every system overlay, app popup/dialog and OSD uses the same scale+fade
+ * transition (VixenOverlay / VixenPopupCard): centre-origin popup scale
+ * overlayOpenScale -> 1 with fade-in on open, 1 -> overlayCloseScale with
+ * fade-out on close. Dim backdrops only fade so they never expose app edges.
+ */
+var overlayOpenDuration = 170
+var overlayCloseDuration = 130
+var overlayOpenScale = 0.92
+var overlayCloseScale = 0.94

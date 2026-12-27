@@ -2455,11 +2455,11 @@ Window {
         }
 
         // Debug confirmation dialog
-        Rectangle {
+        VixenOverlay {
             id: debugConfirmOverlay
             anchors.fill: parent
             z: 190
-            visible: root.debugConfirmAction !== ""
+            shown: root.debugConfirmAction !== ""
             color: "#99000000"
 
             MouseArea {
@@ -2467,8 +2467,9 @@ Window {
                 onClicked: root.debugConfirmAction = ""
             }
 
-            Rectangle {
+            VixenPopupCard {
                 anchors.centerIn: parent
+                shown: root.debugConfirmAction !== ""
                 width: parent.width - 64
                 height: 320
                 radius: 4
@@ -2538,11 +2539,11 @@ Window {
         }
 
         // Wallpaper image picker
-        Rectangle {
+        VixenOverlay {
             id: wallpaperPickerOverlay
             anchors.fill: parent
             z: 155
-            visible: root.wallpaperPickerOpen
+            shown: root.wallpaperPickerOpen
             color: "#99000000"
 
             MouseArea {
@@ -2550,8 +2551,9 @@ Window {
                 onClicked: root.wallpaperPickerOpen = false
             }
 
-            Rectangle {
+            VixenPopupCard {
                 id: wallpaperPickerCard
+                shown: root.wallpaperPickerOpen
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -2741,11 +2743,11 @@ Window {
         }
 
         // Wi-Fi password dialog
-        Rectangle {
+        VixenOverlay {
             id: wifiPasswordOverlay
             anchors.fill: parent
             z: 150
-            visible: root.wifiPasswordDialogOpen
+            shown: root.wifiPasswordDialogOpen
             color: "#99000000"
 
             MouseArea {
@@ -2753,8 +2755,9 @@ Window {
                 onClicked: root.closeWifiPasswordDialog()
             }
 
-            Rectangle {
+            VixenPopupCard {
                 anchors.horizontalCenter: parent.horizontalCenter
+                shown: root.wifiPasswordDialogOpen
                 y: 170
                 width: Math.min(parent.width - 48, 580)
                 height: wifiDialogColumn.implicitHeight + 48
@@ -2844,11 +2847,11 @@ Window {
         }
 
         // Wallpaper crop overlay: 9:16 frame, drag to position, zoom slider.
-        Rectangle {
+        VixenPopupCard {
             id: wallpaperCropOverlay
             anchors.fill: parent
             z: 160
-            visible: root.wallpaperCropOpen
+            shown: root.wallpaperCropOpen
             color: root.backgroundColor
 
             property real cropW: 450
@@ -3071,14 +3074,14 @@ Window {
         }
 
         // Notice toast
-        Rectangle {
+        VixenPopupCard {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 56
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width - 48, noticeLabel.implicitWidth + 48)
             height: 68
             radius: 4
-            visible: Settings.notice !== ""
+            shown: Settings.notice !== ""
             color: root.surfaceSelectedColor
             border.color: root.borderHighlightColor
             border.width: 1

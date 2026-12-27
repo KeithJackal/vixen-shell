@@ -87,6 +87,10 @@ WaylandCompositor {
             property bool volumeOsdVisible: false
             property bool mediaOsdVisible: false
             property string mediaOsdAction: "playpause"
+            readonly property bool powerConnected: VixenSystem.powerSource === "USB"
+                                                     || VixenSystem.powerSource === "AC"
+            readonly property bool batteryCharging: VixenSystem.batteryStatus.toLowerCase() === "charging"
+            readonly property bool chargeBoltVisible: root.powerConnected && root.batteryCharging
             property real appBackdropOpacity: 0
             property color accentColor: VixenSystem.accentColor
             readonly property string accentName: VixenSystem.accentName
@@ -439,26 +443,6 @@ WaylandCompositor {
                     root.animateAppBackdrop(true)
                 else
                     root.animateAppBackdrop(false)
-            }
-
-            function chargeStatusText(pct, status) {
-                var s = (status || "").toLowerCase()
-                if (s === "full")
-                    return "Full"
-                if (s === "charging")
-                    return "Charging"
-                if (pct >= 0 && pct <= 20)
-                    return "Charge now"
-                if (s === "discharging")
-                    return "Discharging"
-                if (s === "not charging")
-                    return "Not charging"
-                return status && status.length > 0 ? status : "Unknown"
-            }
-
-            function chargeStatusLow(pct, status) {
-                var s = (status || "").toLowerCase()
-                return pct >= 0 && pct <= 20 && s !== "charging" && s !== "full"
             }
 
             // Tell every Wayland app the current full app viewport size (the
@@ -2185,6 +2169,10 @@ WaylandCompositor {
 
                         readonly property int pct: Math.max(0, Math.min(100, VixenSystem.batteryPercent))
                         readonly property color fg: (pct >= 0 && pct <= 15) ? "#ff6b6b" : root.textSecondaryColor
+                        property real chargeReveal: root.chargeBoltVisible ? 1 : 0
+                        Behavior on chargeReveal {
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                        }
 
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -2229,52 +2217,62 @@ WaylandCompositor {
                             sourceSize.height: 32
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            visible: VixenSystem.batteryStatus.toLowerCase() === "charging"
+                            opacity: qsBattery.chargeReveal
+                            visible: opacity > 0.001
+                            transform: Translate {
+                                x: -8 * (1 - qsBattery.chargeReveal)
+                            }
                         }
 
                     }
 
                     Item {
+                        id: qsBatteryInfo
                         width: 190
-                        height: 93
+                        height: qsBattery.height
                         anchors.right: qsBattery.left
                         anchors.rightMargin: 12
-                        anchors.verticalCenter: qsClock.verticalCenter
+                        anchors.verticalCenter: qsBattery.verticalCenter
 
-                        Text {
-                            id: qsBatteryPercent
+                        Column {
+                            id: qsBatteryColumn
+                            width: parent.width
                             anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.topMargin: 9
-                            text: VixenSystem.batteryPercent >= 0
-                                  ? VixenSystem.batteryPercent + "%" : "--%"
-                            color: qsBattery.fg
-                            font.pixelSize: 36
-                        }
-
-                        Row {
-                            anchors.right: parent.right
-                            anchors.top: qsBatteryPercent.bottom
-                            anchors.topMargin: 2
-                            spacing: 8
+                            y: (qsBatteryInfo.height - height) / 2
 
                             Text {
-                                text: VixenSystem.powerSource
-                                color: root.textMutedColor
-                                font.pixelSize: 22
+                                id: qsBatteryPercent
+                                width: parent.width
+                                horizontalAlignment: Text.AlignRight
+                                text: VixenSystem.batteryPercent >= 0
+                                      ? VixenSystem.batteryPercent + "%" : "--%"
+                                color: qsBattery.fg
+                                font.pixelSize: 36
                             }
 
-                            Text {
-                                text: "-"
-                                color: root.textMutedColor
-                                font.pixelSize: 22
-                            }
+                            Item {
+                                id: qsConnectionWrap
+                                width: parent.width
+                                height: root.powerConnected ? qsConnectionMode.implicitHeight : 0
+                                clip: true
+                                opacity: root.powerConnected ? 1 : 0
+                                Behavior on height {
+                                    NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                }
 
-                            Text {
-                                text: root.chargeStatusText(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
-                                color: root.chargeStatusLow(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
-                                       ? "#ff6b6b" : root.textSecondaryColor
-                                font.pixelSize: 22
+                                Text {
+                                    id: qsConnectionMode
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignRight
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    text: VixenSystem.powerSource
+                                    color: root.textMutedColor
+                                    font.pixelSize: 22
+                                }
                             }
                         }
                     }
@@ -2445,13 +2443,150 @@ WaylandCompositor {
                     }
                 }
 
+                // Left-anchored radio + battery status row below the date.
+                // Matches the status-bar icons: disabled radios stay grey;
+                // the battery is icon-only (percentage stays in the bottom
+                // charge row) with a sliding/fading bolt while charging.
+                Row {
+                    id: lockStatusRow
+                    anchors.top: lockHeader.bottom
+                    anchors.topMargin: 26
+                    anchors.left: parent.left
+                    anchors.leftMargin: 32
+                    spacing: 14
+                    height: 30
+
+                    Item {
+                        width: 38
+                        height: 30
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 38
+                            height: 30
+                            source: root.themedIcon("wifi-on.svg")
+                            sourceSize.width: 38
+                            sourceSize.height: 30
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: VixenSystem.wifiEnabled ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                        Image {
+                            anchors.centerIn: parent
+                            width: 38
+                            height: 30
+                            source: root.themedIcon("wifi-off.svg")
+                            sourceSize.width: 38
+                            sourceSize.height: 30
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: VixenSystem.wifiEnabled ? 0 : 1
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                    }
+
+                    Item {
+                        width: 20
+                        height: 30
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 20
+                            height: 30
+                            source: root.themedIcon("bluetooth-on.svg")
+                            sourceSize.width: 20
+                            sourceSize.height: 30
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: VixenSystem.bluetoothEnabled ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                        Image {
+                            anchors.centerIn: parent
+                            width: 20
+                            height: 30
+                            source: root.themedIcon("bluetooth-off.svg")
+                            sourceSize.width: 20
+                            sourceSize.height: 30
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: VixenSystem.bluetoothEnabled ? 0 : 1
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                    }
+
+                    Item {
+                        id: lockBatteryIcon
+                        width: 56 + 21 * chargeReveal
+                        height: 30
+                        readonly property int pct: Math.max(0, Math.min(100, VixenSystem.batteryPercent))
+                        readonly property color fg: (pct >= 0 && pct <= 15) ? "#ff6b6b" : root.textSecondaryColor
+                        property real chargeReveal: root.chargeBoltVisible ? 1 : 0
+                        Behavior on chargeReveal {
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                        }
+
+                        Rectangle {
+                            id: lockBatteryBody
+                            x: 0
+                            y: 0
+                            width: 52
+                            height: 30
+                            radius: 4
+                            color: "transparent"
+                            border.color: lockBatteryIcon.fg
+                            border.width: 2
+
+                            Rectangle {
+                                x: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, 44 * lockBatteryIcon.pct / 100)
+                                height: 22
+                                radius: 1
+                                color: lockBatteryIcon.fg
+                                opacity: 0.32
+                                visible: width > 0
+                                Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                            }
+                        }
+
+                        Rectangle {
+                            x: 52
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 4
+                            height: 14
+                            radius: 1
+                            color: lockBatteryIcon.fg
+                        }
+
+                        Image {
+                            id: lockChargingBolt
+                            x: 63
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14
+                            height: 25
+                            source: root.themedIcon("bolt.svg")
+                            sourceSize.width: 14
+                            sourceSize.height: 25
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            opacity: lockBatteryIcon.chargeReveal
+                            visible: opacity > 0.001
+                            transform: Translate {
+                                x: -10 * (1 - lockBatteryIcon.chargeReveal)
+                            }
+                        }
+                    }
+                }
+
                 // Now-playing below the date, matching the Home Music shortcut
                 // ticker geometry and animation exactly.
                 Item {
                     id: lockNowPlaying
                     visible: VixenSystem.nowPlayingVisible
-                    anchors.top: lockHeader.bottom
-                    anchors.topMargin: 42 + root.verticalExtra * 0.15
+                    anchors.top: lockStatusRow.bottom
+                    anchors.topMargin: 18 + root.verticalExtra * 0.15
                     anchors.left: parent.left
                     anchors.leftMargin: 32
                     width: parent.width - 64
@@ -2541,21 +2676,13 @@ WaylandCompositor {
                             opacity: root.lockChargeOpacity
                             transform: Translate { y: root.lockChargeOffset }
 
-                            Image {
-                                width: 18
-                                height: 28
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: VixenSystem.powerSource === "USB" || VixenSystem.powerSource === "AC"
-                                source: root.themedIcon("bolt.svg")
-                                sourceSize.width: 18
-                                sourceSize.height: 28
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                            }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: VixenSystem.batteryPercent + "%  ·  " +
-                                      root.chargeStatusText(VixenSystem.batteryPercent, VixenSystem.batteryStatus)
+                                text: {
+                                    var pct = VixenSystem.batteryPercent >= 0
+                                              ? VixenSystem.batteryPercent : "--"
+                                    return pct + "%" + (root.batteryCharging ? "  ·  Charging" : "")
+                                }
                                 color: root.textMutedColor
                                 font.pixelSize: 24
                             }
@@ -2634,11 +2761,11 @@ WaylandCompositor {
             }
 
             // Power menu (long press power key).
-            Rectangle {
+            VixenOverlay {
                 id: powerMenu
                 z: 160
                 anchors.fill: parent
-                visible: root.powerMenuOpen
+                shown: root.powerMenuOpen
                 color: "#aa000000"
 
                 MouseArea {
@@ -2646,8 +2773,9 @@ WaylandCompositor {
                     onClicked: root.powerMenuOpen = false
                 }
 
-                Rectangle {
+                VixenPopupCard {
                     anchors.centerIn: parent
+                    shown: root.powerMenuOpen
                     width: 440
                     height: 368
                     radius: 4
@@ -2750,12 +2878,10 @@ WaylandCompositor {
             }
 
             // Media OSD shown briefly on hardware playback key presses.
-            Rectangle {
+            VixenPopupCard {
                 id: mediaOsd
                 z: 110
-                visible: opacity > 0
-                opacity: (root.mediaOsdVisible && root.activeApp !== "Music") ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                shown: root.mediaOsdVisible && root.activeApp !== "Music"
                 width: 320
                 height: 96
                 radius: 4
@@ -2765,10 +2891,6 @@ WaylandCompositor {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 90
-                transform: Translate {
-                    y: (root.mediaOsdVisible && root.activeApp !== "Music") ? 0 : 14
-                    Behavior on y { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-                }
 
                 Image {
                     x: 24
@@ -2799,12 +2921,10 @@ WaylandCompositor {
             }
 
             // Volume OSD shown briefly on hardware volume key presses.
-            Rectangle {
+            VixenPopupCard {
                 id: volumeOsd
                 z: 110
-                visible: opacity > 0
-                opacity: (root.volumeOsdVisible && root.activeApp !== "Music") ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                shown: root.volumeOsdVisible && root.activeApp !== "Music"
                 width: 380
                 height: 100
                 radius: 4
@@ -2814,10 +2934,6 @@ WaylandCompositor {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 90
-                transform: Translate {
-                    y: (root.volumeOsdVisible && root.activeApp !== "Music") ? 0 : 14
-                    Behavior on y { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-                }
 
                 Image {
                     x: 24

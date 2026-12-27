@@ -1088,23 +1088,20 @@ Window {
         }
 
         // Modal dialog layer
-        Item {
+        VixenOverlay {
             anchors.fill: parent
-            visible: root.dialogMode !== ""
+            shown: root.dialogMode !== ""
             z: 200
+            color: "#b0050a0f"
 
-            Rectangle {
-                anchors.fill: parent
-                color: "#b0050a0f"
-            }
             MouseArea {
                 anchors.fill: parent
                 onClicked: {}
             }
 
             // New folder / rename card
-            Rectangle {
-                visible: root.dialogMode === "newFolder" || root.dialogMode === "rename"
+            VixenPopupCard {
+                shown: root.dialogMode === "newFolder" || root.dialogMode === "rename"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 150
@@ -1200,8 +1197,8 @@ Window {
             }
 
             // Delete confirmation card
-            Rectangle {
-                visible: root.dialogMode === "delete"
+            VixenPopupCard {
+                shown: root.dialogMode === "delete"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 220
@@ -1265,8 +1262,8 @@ Window {
             }
 
             // Sort options card
-            Rectangle {
-                visible: root.dialogMode === "sort"
+            VixenPopupCard {
+                shown: root.dialogMode === "sort"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 190
@@ -1370,14 +1367,14 @@ Window {
         }
 
         // Transient error/info toast
-        Rectangle {
+        VixenPopupCard {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 24
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width - 48, noticeLabel.implicitWidth + 48)
             height: 64
             radius: 4
-            visible: Files.notice !== ""
+            shown: Files.notice !== ""
             color: root.surfaceSelectedColor
             border.color: root.borderHighlightColor
             border.width: 1

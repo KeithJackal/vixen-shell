@@ -115,7 +115,7 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
 Deploy binary `/opt/vixen-qt/apps/vixen-settings`, QML
 `/opt/vixen-qt/apps/settings.qml`, sources to `/opt/vixen-qt/src/settings/`.
 `shell-identity.h` (copy in `/opt/vixen-qt/src/` and per-app source dirs)
-defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.4.3"`; bump the
+defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.4.4"`; bump the
 version when changing the shell and redeploy both shell/Settings copies. The
 Debug submenu backend also registers `org.vixen.App.settings` on the session
 bus (via `SettingsControlObject` in `settingsbackend.cpp`), so the existing
@@ -268,16 +268,48 @@ without replacing the boot kernel: `CONFIG_BT_RFCOMM=m` +
 Strip/copy `rfcomm.ko` to `/opt/vixen-qt/rfcomm.ko` and
 `/opt/vixen-qt/src/connectivity/rfcomm.ko`; `/etc/local.d/82-bluez.start`
 insmods it before starting `bluetoothd`.
-Earlier connectivity recovery image: `/home/keith/ymp-vixen/vixen-recovery-conn5.img`
+Earlier connectivity recovery image: `/home/keith/ymp-nura/vixen-recovery-conn5.img`
 (14,958,592 bytes, sha256
 `825a020c3ee4001393da4282378d7182c68a8b6e6a2e680c0970ffa3152cc6f9`).
 Current Vixen boot-splash recovery image:
-`/home/keith/ymp-vixen/vixen-recovery-vixen-splash.img` (14,958,592 bytes, sha256
-`311a6cd645c54be391fe216bda278bb420e3a0fc294feb6b93a9c290e614df1b`), kernel #22
-with only `init_2nd.sh` replaced in the original root-owned cpio, XZ CRC32 with
-`cu` block flags (`xz -C crc32 -9 -T0`), cmdline appended
+`/home/keith/ymp-nura/vixen-recovery-splash.img` (identical to
+`vixen-recovery-splash-subpartfix.img`, 14,956,544 bytes, sha256
+`615f8a1d30c5f7a936817dc073c6c24771774456dda2d10b294818ad71e7e1ed`), kernel #25
+(`3.18.119+ #25`; fixes SPM PCM firmware loading in `mt_spm.c` by retrying when
+`!dyna_load_pcm_done` and using `spm_fw_count = -1` when missing, adds
+display-blank suspend/resume power cycling to the CST3xx touch driver, and
+skips the generic kbase first-clock grab on `CONFIG_ARCH_MT6755` so
+`mfg_bg3d`/MMPLL is not left enabled across idle/suspend) with the Vixen
+boot-splash `init_2nd.sh` plus the boot-reliability initramfs patches in the
+original root-owned cpio, XZ CRC32 with `cu` block flags
+(`xz -C crc32 -9 -T0`), cmdline appended
 `quiet loglevel=0 logo.nologo vt.global_cursor_default=0`; flashed to
-`/dev/mmcblk0p1` only (never boot/bootloader). **Never use CRC64 XZ** — the
+`/dev/mmcblk0p1` only (never boot/bootloader). The pre-initramfs-fix kernel #25
+image is retained as `vixen-recovery-splash-gpuclkfix.img` (14,950,400 bytes,
+sha256 `d195e349…`); the previous 1.4.0 image is kept as
+`vixen-recovery-splash-1.4.0.img`. The boot fix in p1 and `/boot/initramfs`:
+- `mount_subpartitions` retries `/bin/busybox blockdev --rereadpt` on the
+  loop device (30 × 100 ms) before detaching when the root UUID is not yet
+  visible. On this 3.18 kernel `losetup`'s initial `BLKRRPART` can fail
+  silently when udev holds the loop block device, which previously stranded
+  boot in the initramfs debug shell with a black display.
+- `setup_udev` waits for udevd `--ready-notify` and the `/run/udev/control`
+  socket before triggering coldplug, and caps `udevadm settle` at 2 s instead
+  of the 120 s default. Rootfs udev coldplugs again after switch_root.
+- `/boot/initramfs` on `pmOS_boot` (p30p1) was regenerated with the same
+  script fixes (8,871,085 bytes, sha256 `bec0fbc2…`). Patched script sources
+  are saved under `/home/keith/ymp-nura/initramfs-subpartfix/` (`p1-*` and
+  `boot-*` copies) and the pre-fix live p1/`/boot/initramfs` backups under
+  `/home/keith/vixen-backups/p1-pre-subpartfix/`.
+- Verified across repeated normal reboots and an XFCE → reboot cycle:
+  `/dev/loop0p2` mounts reliably, boot takes ~38–41 s, Vixen shell starts, and
+  no debug-shell fallback occurs.
+
+Because pmOS overrides
+`firmware_class.path`, vendor `/vendor/firmware/pcm_*.bin` must be copied to
+`/lib/firmware/postmarketos/` on the device; `/etc/local.d/71-vixen-spm-firmware.start`
+opens `/dev/spm` after `/vendor` mounts so cold boot logs `spm_fw_count = 6,
+done = 1`. **Never use CRC64 XZ** — the
 3.18 kernel decoder only supports none/CRC32 and will panic on initramfs unpack.
 Vixen boot splash assets live in `/opt/vixen-qt/boot/`: 12 pre-rendered
 variants `splash-{dark|light}-{orange|blue|green|violet|pink|red}.{png,raw}`
@@ -315,8 +347,8 @@ Each snapshot gets two self-contained clean-install kits built from its
 
 Both build the same compact nested GPT root image (`pmOS_boot` 487 MiB ext2 at
 sector 2048 + `pmOS_root` 3 GiB ext4 at sector 999424, fixed filesystem/disk
-UUIDs, `zstd -6` compressed) and include the unchanged recovery partition image
-(`vixen-recovery-vixen-splash.img`). The fastboot kit flashes `recovery` (p1)
+UUIDs, `zstd -6` compressed) and include the matching recovery partition image
+(`vixen-recovery-splash.img`, sha256 `615f8a1d…`). The fastboot kit flashes `recovery` (p1)
 and `userdata` (p30) with `fastboot -S 120M` sparse chunking for LK's 128 MiB
 max-download limit; the fallback kit writes the same two targets via
 `mtkclient` BROM with `preloader_boot0.img` only for the handshake. Both refuse
@@ -335,14 +367,19 @@ BROM fallback uses host mtkclient with
 (never written).
 Modified initramfs script source `/opt/vixen-qt/src/boot/init_2nd.sh`
 (`/tmp/opencode/ramdisk_conn/init_2nd.sh`; original backup
-`/tmp/opencode/splash-build/init_2nd.sh.orig`). MTP userspace responder source
+`/tmp/opencode/splash-build/init_2nd.sh.orig`). The p1 and `/boot/initramfs`
+boot-fix script sources are saved under
+`/home/keith/ymp-nura/initramfs-subpartfix/` (`p1-init_functions.sh`,
+`p1-init_functions_2nd.sh`, `boot-init_functions.sh`,
+`boot-init_functions_2nd.sh`). MTP userspace responder source
 `/tmp/opencode/mtp/vixen-mtp`, deployed to `/usr/local/bin/vixen-mtp` and
 `/opt/vixen-qt/src/mtp/vixen-mtp`.
 
 Daemon scripts live in `/tmp/opencode/conn/` on the host and are deployed to:
 - `/usr/local/bin/vixen-wmt-daemon`
 - `/usr/local/bin/vixen-bt-daemon`
-- `/etc/local.d/80-connectivity.start` + `.stop`
+- `/etc/local.d/80-connectivity.start` + `.stop`, `81-vixen-bt.start` + `.stop`,
+  `/usr/local/sbin/vixen-connectivity` (preference-gated daemon/power control)
 - `/etc/local.d/81-vixen-bt.start` + `.stop`
 - `/etc/local.d/82-bluez.start` + `.stop`
 
