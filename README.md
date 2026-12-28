@@ -77,17 +77,33 @@ Included from 1.4.4:
 
 
 ## Screenshots
-Home screen                |  Quick settings           |  Lockscreen
-:-------------------------:|:-------------------------:|:-------------------------:
-<img width="720" height="1280" alt="v15-homescreen" src="https://github.com/user-attachments/assets/2bdd07d8-b939-4728-9a7f-f958b91fe4bb" /> | <img width="720" height="1280" alt="quick-settings" src="https://github.com/user-attachments/assets/2e09f464-66a2-4b2f-b103-b0755db39037" /> | <img width="720" height="1280" alt="current_screen" src="https://github.com/user-attachments/assets/d0b7c14c-6007-4266-9985-abf39bc8743b" />
-Home edit mode             |  ...and a confirmation    |  App library
-<img width="720" height="1280" alt="home-organize-mode" src="https://github.com/user-attachments/assets/7288b6d1-f2ca-43e7-811c-b202101468a0" /> | <img width="720" height="1280" alt="home-unpin-confirmation" src="https://github.com/user-attachments/assets/26abde0c-1ada-48fe-aaf5-a7d106e8fe81" /> | <img width="720" height="1280" alt="app-library" src="https://github.com/user-attachments/assets/bec3268a-a018-4ce8-a3d5-5da1d26c73b6" />
-App library filter         |  Home / App settings      |  App install screen
-<img width="720" height="1280" alt="apps-sort-filter" src="https://github.com/user-attachments/assets/64cef418-d7dd-45c2-bb36-0c02a94ef4cd" /> | <img width="720" height="1280" alt="settings-home-apps" src="https://github.com/user-attachments/assets/b959bc98-89d2-4ad4-9163-034536528d67" /> | <img width="720" height="1280" alt="install-apps" src="https://github.com/user-attachments/assets/f572621e-5b11-4290-84ce-27e87e1ced71" />
-Music Library              |  Now Playing              |  File manager
-<img width="720" height="1280" alt="music" src="https://github.com/user-attachments/assets/15fb0ca0-9f00-4e0c-9829-d99f29fd7fc6" /> | <img width="720" height="1280" alt="music-now-playing" src="https://github.com/user-attachments/assets/7a3ba402-eb9c-4041-a999-e2e59c42df6a" /> | <img width="720" height="1280" alt="files" src="https://github.com/user-attachments/assets/7f04323f-7e35-4880-adef-9a81a20e8ea8" />
-Browser                    |  Notes                    |  Terminal
-<img width="720" height="1280" alt="browser" src="https://github.com/user-attachments/assets/d949f348-6926-4b1b-850e-66a1a3edfeb6" /> | <img width="720" height="1280" alt="notes" src="https://github.com/user-attachments/assets/1f3cec4f-2350-430c-84aa-5c47ce659505" /> | <img width="720" height="1280" alt="terminal" src="https://github.com/user-attachments/assets/55ba315b-5abb-4b37-bfe9-08cde2d7f325" />
+
+<p float="left">
+  <img src="https://github.com/user-attachments/assets/2bdd07d8-b939-4728-9a7f-f958b91fe4bb" width="24%" />
+  <img src="https://github.com/user-attachments/assets/2e09f464-66a2-4b2f-b103-b0755db39037" width="24%" />
+  <img src="https://github.com/user-attachments/assets/d0b7c14c-6007-4266-9985-abf39bc8743b" width="24%" />
+  <img src="https://github.com/user-attachments/assets/7288b6d1-f2ca-43e7-811c-b202101468a0" width="24%" />
+</p>
+
+<p float="left">
+  <img src="https://github.com/user-attachments/assets/26abde0c-1ada-48fe-aaf5-a7d106e8fe81" width="24%" />
+  <img src="https://github.com/user-attachments/assets/64cef418-d7dd-45c2-bb36-0c02a94ef4cd" width="24%" />
+  <img src="https://github.com/user-attachments/assets/bec3268a-a018-4ce8-a3d5-5da1d26c73b6" width="24%" />
+  <img src="https://github.com/user-attachments/assets/b959bc98-89d2-4ad4-9163-034536528d67" width="24%" />
+</p>
+
+<p float="left">
+  <img src="https://github.com/user-attachments/assets/f572621e-5b11-4290-84ce-27e87e1ced71" width="24%" />
+  <img src="https://github.com/user-attachments/assets/15fb0ca0-9f00-4e0c-9829-d99f29fd7fc6" width="24%" />
+  <img src="https://github.com/user-attachments/assets/7a3ba402-eb9c-4041-a999-e2e59c42df6a" width="24%" />
+  <img src="https://github.com/user-attachments/assets/7f04323f-7e35-4880-adef-9a81a20e8ea8" width="24%" />
+</p>
+
+<p float="left">
+  <img src="https://github.com/user-attachments/assets/d949f348-6926-4b1b-850e-66a1a3edfeb6" width="24%" />
+  <img src="https://github.com/user-attachments/assets/1f3cec4f-2350-430c-84aa-5c47ce659505" width="24%" />
+  <img src="https://github.com/user-attachments/assets/55ba315b-5abb-4b37-bfe9-08cde2d7f325" width="24%" />
+</p>
 
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
