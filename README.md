@@ -40,6 +40,17 @@ New in 1.4.4:
 - Fixed USB/AC power-source detection in `VixenSystem::pollBattery()` (the
   unqualified call resolved to the member getter instead of the sysfs detector).
 
+
+## Screenshots
+Home screen                |  Quick settings           |  Settings
+:-------------------------:|:-------------------------:|:-------------------------:
+<img width="720" height="1280" alt="home" src="https://github.com/user-attachments/assets/6ffebd28-95ae-4ae6-a95a-6dce5eee0399" /> | <img width="720" height="1280" alt="quick-settings" src="https://github.com/user-attachments/assets/4cf8f20d-de1d-486f-bf97-193ec98381e3" /> | <img width="720" height="1280" alt="settings" src="https://github.com/user-attachments/assets/13159268-8bba-4209-a27c-3fa57d736694" />
+Music Library              |  Now Playing              |  File manager
+<img width="720" height="1280" alt="music" src="https://github.com/user-attachments/assets/15fb0ca0-9f00-4e0c-9829-d99f29fd7fc6" /> | <img width="720" height="1280" alt="music-now-playing" src="https://github.com/user-attachments/assets/7a3ba402-eb9c-4041-a999-e2e59c42df6a" /> | <img width="720" height="1280" alt="files" src="https://github.com/user-attachments/assets/7f04323f-7e35-4880-adef-9a81a20e8ea8" />
+Browser                    |  Notes                    |  Terminal
+<img width="720" height="1280" alt="browser" src="https://github.com/user-attachments/assets/d949f348-6926-4b1b-850e-66a1a3edfeb6" /> | <img width="720" height="1280" alt="notes" src="https://github.com/user-attachments/assets/1f3cec4f-2350-430c-84aa-5c47ce659505" /> | <img width="720" height="1280" alt="terminal" src="https://github.com/user-attachments/assets/55ba315b-5abb-4b37-bfe9-08cde2d7f325" />
+
+
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
 the **AArch64** target hardware. The device build uses the exact same source
 files and build script as desktop builds, so debugging and feature development
@@ -106,14 +117,6 @@ stay in one tree with no device-only fork.
   launched with the historical `/opt/vixen-qt/apps/...` command lines rewritten
   to the resolved data directory automatically.
 
-## Screenshots
-Home screen                |  Quick settings           |  Settings
-:-------------------------:|:-------------------------:|:-------------------------:
-<img width="720" height="1280" alt="home" src="https://github.com/user-attachments/assets/6ffebd28-95ae-4ae6-a95a-6dce5eee0399" /> | <img width="720" height="1280" alt="quick-settings" src="https://github.com/user-attachments/assets/4cf8f20d-de1d-486f-bf97-193ec98381e3" /> | <img width="720" height="1280" alt="settings" src="https://github.com/user-attachments/assets/13159268-8bba-4209-a27c-3fa57d736694" />
-Music Library              |  Now Playing              |  File manager
-<img width="720" height="1280" alt="music" src="https://github.com/user-attachments/assets/15fb0ca0-9f00-4e0c-9829-d99f29fd7fc6" /> | <img width="720" height="1280" alt="music-now-playing" src="https://github.com/user-attachments/assets/7a3ba402-eb9c-4041-a999-e2e59c42df6a" /> | <img width="720" height="1280" alt="files" src="https://github.com/user-attachments/assets/7f04323f-7e35-4880-adef-9a81a20e8ea8" />
-Browser                    |  Notes                    |  Terminal
-<img width="720" height="1280" alt="browser" src="https://github.com/user-attachments/assets/d949f348-6926-4b1b-850e-66a1a3edfeb6" /> | <img width="720" height="1280" alt="notes" src="https://github.com/user-attachments/assets/1f3cec4f-2350-430c-84aa-5c47ce659505" /> | <img width="720" height="1280" alt="terminal" src="https://github.com/user-attachments/assets/55ba315b-5abb-4b37-bfe9-08cde2d7f325" />
 
 
 
