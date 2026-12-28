@@ -13,8 +13,6 @@ If you are not interested in AI generated work then you are welcome to look away
 
 Current version: **Vixen 1.5** (`src/shell-identity.h`).
 
-
-
 ## Socials and external contact
 
 Wish to support me? [Ko-fi](https://ko-fi.com/keithjackal) \
@@ -24,12 +22,6 @@ Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 <img width="51.2" height="51.2" alt="Keith" src="https://github.com/user-attachments/assets/e656c001-9c01-4c36-ab86-030a8615ca6b" />
 
 ## Release notes
-
-Vixen 1.5 is the unified standalone release: it includes the complete 1.4.x
-feature set (dynamic aspect-aware scaling, host hardware detection, the GPU
-acceleration debug toggle, device power/connectivity integration, lockscreen
-and Quick Settings status polish, and shared global overlay motion) together
-with the 1.5 Home, Apps, Quick Settings, theme and external host-app work.
 
 New in 1.5:
 - **Home organize mode:** long-press a Home shortcut to enter reorder mode with
