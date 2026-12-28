@@ -13,12 +13,16 @@ If you are not interested in AI generated work then you are welcome to look away
 
 Current version: **Vixen 1.4.4** (`src/shell-identity.h`).
 
-Vixen 1.4.4 is the unified standalone release: it includes the complete 1.4.2
-standalone feature set (dynamic aspect-aware scaling, host hardware detection
-and the GPU acceleration debug toggle), the 1.4.3 status-bar, brightness-slider
-and device power/connectivity integration, and the 1.4.4 lockscreen, Quick
-Settings and global overlay motion updates.
 
+## Socials and external contact
+
+Wish to support me? [Ko-fi](https://ko-fi.com/keithjackal) \
+<img width="42.8" height="46.4" alt="keithblobby" src="https://github.com/user-attachments/assets/534ddf07-f616-4576-b97e-756882927019" />
+
+Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
+<img width="51.2" height="51.2" alt="Keith" src="https://github.com/user-attachments/assets/e656c001-9c01-4c36-ab86-030a8615ca6b" />
+
+## Release notes
 New in 1.4.4:
 - Lockscreen status row under the date (left-aligned): Wi-Fi, Bluetooth and an
   icon-only battery (disabled radios stay grey; the charging bolt slides/fades
@@ -110,6 +114,19 @@ Music Library              |  Now Playing              |  File manager
 <img width="720" height="1280" alt="music" src="https://github.com/user-attachments/assets/15fb0ca0-9f00-4e0c-9829-d99f29fd7fc6" /> | <img width="720" height="1280" alt="music-now-playing" src="https://github.com/user-attachments/assets/7a3ba402-eb9c-4041-a999-e2e59c42df6a" /> | <img width="720" height="1280" alt="files" src="https://github.com/user-attachments/assets/7f04323f-7e35-4880-adef-9a81a20e8ea8" />
 Browser                    |  Notes                    |  Terminal
 <img width="720" height="1280" alt="browser" src="https://github.com/user-attachments/assets/d949f348-6926-4b1b-850e-66a1a3edfeb6" /> | <img width="720" height="1280" alt="notes" src="https://github.com/user-attachments/assets/1f3cec4f-2350-430c-84aa-5c47ce659505" /> | <img width="720" height="1280" alt="terminal" src="https://github.com/user-attachments/assets/55ba315b-5abb-4b37-bfe9-08cde2d7f325" />
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
