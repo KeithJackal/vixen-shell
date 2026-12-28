@@ -100,6 +100,8 @@ Window {
     property bool wallpaperCropOpen: false
     property bool debugPageOpen: false
     property bool debugPageVisible: false
+    property bool resetLayoutConfirmOpen: false
+    property bool hostAppsPickerOpen: false
     property real mainPageOpacity: 1
     property real debugPageOffsetX: 0
     property string debugConfirmAction: ""
@@ -227,6 +229,15 @@ Window {
     function openWallpaperPicker() {
         wallpaperPickerOpen = true
         Settings.browseWallpaper("")
+    }
+
+    function openHostAppsPicker() {
+        root.hostAppsPickerOpen = true
+        Settings.refreshHostApps()
+    }
+
+    function closeHostAppsPicker() {
+        root.hostAppsPickerOpen = false
     }
 
     function isSecured(security) {
@@ -1696,6 +1707,239 @@ Window {
                 }
 
                 // ----------------------------------------------------------
+                // Home / Apps screen
+                // ----------------------------------------------------------
+                Column {
+                    width: parent.width
+                    spacing: 14
+
+                    Text {
+                        width: parent.width
+                        text: "Home / Apps screen"
+                        color: root.textPrimaryColor
+                        font.pixelSize: 30
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        radius: 1
+                        color: root.accentColor
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 18
+
+                        Rectangle {
+                            visible: Settings.debugDisableAppsScreen
+                            width: parent.width
+                            height: disableAppsNote.implicitHeight + 28
+                            radius: 4
+                            color: root.surfaceLowColor
+                            border.color: "#8a3a46"
+                            border.width: 1
+
+                            Text {
+                                id: disableAppsNote
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 14
+                                text: "Apps screen is disabled in Debug tools. The Home swipe hint and left-swipe gesture are hidden until re-enabled."
+                                color: "#ff9b9b"
+                                font.pixelSize: 17
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 34
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "App shortcuts on Home"
+                                color: root.textPrimaryColor
+                                font.pixelSize: 23
+                            }
+                            Text {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Settings.homeShortcutCount
+                                      + (Settings.homeShortcutCount === 1 ? " shortcut" : " shortcuts")
+                                color: root.accentColor
+                                font.pixelSize: 21
+                            }
+                        }
+                        Text {
+                            width: parent.width
+                            text: "Maximum number of pinned app shortcuts shown on the Home screen (1–7). Drag the slider to change."
+                            color: root.textMutedColor
+                            font.pixelSize: 18
+                            wrapMode: Text.Wrap
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 108
+
+                            Slider {
+                                id: shortcutCountSlider
+                                anchors.fill: parent
+                                from: 1
+                                to: 7
+                                stepSize: 1
+                                value: 6
+                                property real targetValue: Settings.homeShortcutCount
+                                readonly property real ratio: (Math.round(value) - from) / Math.max(1, to - from)
+                                onTargetValueChanged: {
+                                    if (!pressed)
+                                        value = targetValue
+                                }
+                                Component.onCompleted: value = Settings.homeShortcutCount
+                                onMoved: {
+                                    var count = Math.round(value)
+                                    if (count !== Settings.homeShortcutCount)
+                                        Settings.setHomeShortcutCount(count)
+                                }
+
+                                background: Item {
+                                    id: sliderTrackArea
+                                    x: shortcutCountSlider.leftPadding
+                                    y: shortcutCountSlider.topPadding
+                                    width: shortcutCountSlider.availableWidth
+                                    height: shortcutCountSlider.availableHeight
+
+                                    Rectangle {
+                                        id: sliderTrack
+                                        y: sliderTrackArea.height / 2 - height / 2 - 10
+                                        width: parent.width
+                                        height: 16
+                                        radius: 8
+                                        color: root.borderStrongColor
+
+                                        Rectangle {
+                                            width: parent.width * shortcutCountSlider.ratio
+                                            height: parent.height
+                                            radius: 8
+                                            color: root.accentColor
+                                            Behavior on width {
+                                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: 7
+                                        delegate: Rectangle {
+                                            x: (sliderTrackArea.width - width) * (index / 6)
+                                            y: sliderTrack.y + sliderTrack.height + 10
+                                            width: 6
+                                            height: 6
+                                            radius: 3
+                                            color: index <= Math.round(shortcutCountSlider.value) - 1
+                                                   ? root.accentColor : root.textFaintColor
+                                            opacity: index === Math.round(shortcutCountSlider.value) - 1 ? 1.0 : 0.7
+                                        }
+                                    }
+                                }
+
+                                handle: Rectangle {
+                                    x: shortcutCountSlider.leftPadding
+                                       + shortcutCountSlider.ratio
+                                         * (shortcutCountSlider.availableWidth - width)
+                                    y: shortcutCountSlider.topPadding
+                                       + shortcutCountSlider.availableHeight / 2
+                                       - height / 2 - 10
+                                    width: 58
+                                    height: 58
+                                    radius: 29
+                                    color: root.knobColor
+                                    border.color: root.accentColor
+                                    border.width: 4
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Math.round(shortcutCountSlider.value)
+                                        color: root.accentColor
+                                        font.pixelSize: 23
+                                        font.bold: true
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 78
+                            radius: 4
+                            color: manageAppsMouse.pressed ? root.surfaceSelectedColor : root.surfaceLowColor
+                            border.color: root.borderColor
+                            border.width: 1
+                            Behavior on color { ColorAnimation { duration: 110 } }
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 20
+                                anchors.right: manageAppsChevron.left
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+
+                                Text {
+                                    width: parent.width
+                                    text: "Manage apps"
+                                    color: root.textPrimaryColor
+                                    font.pixelSize: 23
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: "Placeholder · coming soon"
+                                    color: root.textMutedColor
+                                    font.pixelSize: 17
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            Image {
+                                id: manageAppsChevron
+                                anchors.right: parent.right
+                                anchors.rightMargin: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: 28
+                                source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
+                                sourceSize.width: 16
+                                sourceSize.height: 28
+                                rotation: 180
+                                smooth: true
+                            }
+                            MouseArea {
+                                id: manageAppsMouse
+                                anchors.fill: parent
+                                onClicked: Settings.showManageAppsPlaceholder()
+                            }
+                        }
+
+                        SmallButton {
+                            width: parent.width
+                            height: 60
+                            text: "Install apps"
+                            onClicked: root.openHostAppsPicker()
+                        }
+
+                        SmallButton {
+                            width: parent.width
+                            height: 60
+                            text: "Reset layout to default (6 shortcuts)"
+                            onClicked: root.resetLayoutConfirmOpen = true
+                        }
+                    }
+                }
+
+                // ----------------------------------------------------------
                 // About
                 // ----------------------------------------------------------
                 Column {
@@ -1885,8 +2129,8 @@ Window {
                 }
             }
 
-            Column {
-                id: debugContent
+            Flickable {
+                id: debugFlick
                 anchors.top: debugHeader.bottom
                 anchors.topMargin: 20
                 anchors.left: parent.left
@@ -1895,8 +2139,17 @@ Window {
                 anchors.bottomMargin: 24
                 anchors.leftMargin: 24
                 anchors.rightMargin: 24
-                spacing: 10
                 clip: true
+                contentWidth: width
+                contentHeight: debugContent.y + debugContent.height
+                boundsBehavior: Flickable.StopAtBounds
+
+            Column {
+                id: debugContent
+                x: 0
+                y: 0
+                width: debugFlick.width
+                spacing: 10
 
                 Text {
                     width: parent.width
@@ -2282,6 +2535,98 @@ Window {
                     }
                 }
 
+                // Dummy apps debug toggle (ten extra unboxed All Apps entries)
+                Rectangle {
+                    width: parent.width
+                    height: 88
+                    radius: 4
+                    color: root.surfaceAltColor
+                    border.color: root.borderColor
+                    border.width: 1
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Settings.setDebugDummyApps(!Settings.debugDummyApps)
+                    }
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 20
+                        anchors.right: dummyAppsSwitch.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Text {
+                            width: parent.width
+                            text: "Show 10 dummy apps"
+                            color: root.textPrimaryColor
+                            font.pixelSize: 23
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: "Debug only · add ten dummy entries to All Apps for pin testing"
+                            color: root.textMutedColor
+                            font.pixelSize: 17
+                            elide: Text.ElideRight
+                        }
+                    }
+                    ToggleSwitch {
+                        id: dummyAppsSwitch
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: Settings.debugDummyApps
+                        onToggled: Settings.setDebugDummyApps(!Settings.debugDummyApps)
+                    }
+                }
+
+                // Disable Apps screen debug toggle
+                Rectangle {
+                    width: parent.width
+                    height: 88
+                    radius: 4
+                    color: root.surfaceAltColor
+                    border.color: root.borderColor
+                    border.width: 1
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Settings.setDebugDisableAppsScreen(!Settings.debugDisableAppsScreen)
+                    }
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 20
+                        anchors.right: disableAppsSwitch.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Text {
+                            width: parent.width
+                            text: "Disable Apps screen"
+                            color: root.textPrimaryColor
+                            font.pixelSize: 23
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: "Hide the Home swipe hint, app list and left-swipe gesture"
+                            color: root.textMutedColor
+                            font.pixelSize: 17
+                            elide: Text.ElideRight
+                        }
+                    }
+                    ToggleSwitch {
+                        id: disableAppsSwitch
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: Settings.debugDisableAppsScreen
+                        onToggled: Settings.setDebugDisableAppsScreen(!Settings.debugDisableAppsScreen)
+                    }
+                }
+
                 // Soft reboot action (restart shell/session, not the OS)
                 Rectangle {
                     width: parent.width
@@ -2450,6 +2795,271 @@ Window {
                     color: root.textFaintColor
                     font.pixelSize: 16
                     wrapMode: Text.Wrap
+                }
+                Item { width: 1; height: 60 }
+            }
+            }
+        }
+
+        // Install / add host Linux Wayland applications
+        VixenOverlay {
+            id: hostAppsOverlay
+            anchors.fill: parent
+            z: 180
+            shown: root.hostAppsPickerOpen
+            color: "#99000000"
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.closeHostAppsPicker()
+            }
+
+            VixenPopupCard {
+                anchors.centerIn: parent
+                shown: root.hostAppsPickerOpen
+                width: parent.width - 32
+                height: parent.height - 112
+                radius: 4
+                color: root.surfaceColor
+                border.color: root.borderStrongColor
+                border.width: 1
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {}
+                }
+
+                Item {
+                    id: hostAppsHeader
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 20
+                    height: 92
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        text: "Install apps"
+                        color: root.textPrimaryColor
+                        font.pixelSize: 30
+                    }
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: hostAppsClose.left
+                        anchors.rightMargin: 12
+                        anchors.top: parent.top
+                        anchors.topMargin: 42
+                        text: "Wayland applications installed on this host"
+                        color: root.textMutedColor
+                        font.pixelSize: 17
+                        wrapMode: Text.Wrap
+                    }
+                    SmallButton {
+                        id: hostAppsClose
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        width: 96
+                        height: 48
+                        text: "Close"
+                        onClicked: root.closeHostAppsPicker()
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: hostAppsHeader.bottom
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 20
+                    height: 2
+                    radius: 1
+                    color: root.accentColor
+                }
+
+                Flickable {
+                    id: hostAppsFlick
+                    anchors.top: hostAppsHeader.bottom
+                    anchors.topMargin: 16
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.bottomMargin: 16
+                    clip: true
+                    contentWidth: width
+                    contentHeight: hostAppsColumn.height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Column {
+                        id: hostAppsColumn
+                        width: hostAppsFlick.width
+                        spacing: 10
+
+                        Repeater {
+                            model: Settings.hostApps
+
+                            delegate: Rectangle {
+                                width: hostAppsColumn.width
+                                height: 88
+                                radius: 4
+                                color: root.surfaceLowColor
+                                border.color: root.borderColor
+                                border.width: 1
+
+                                Image {
+                                    id: hostAppIcon
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 42
+                                    height: 42
+                                    source: modelData.iconSource && modelData.iconSource.length > 0
+                                            ? modelData.iconSource
+                                            : Settings.dataDirUrl + "/icons/apps/app-generic-" + Settings.accent + ".svg"
+                                    sourceSize.width: 42
+                                    sourceSize.height: 42
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                }
+                                Column {
+                                    anchors.left: hostAppIcon.right
+                                    anchors.leftMargin: 14
+                                    anchors.right: hostAppButton.left
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+
+                                    Text {
+                                        width: parent.width
+                                        text: modelData.title
+                                        color: root.textPrimaryColor
+                                        font.pixelSize: 23
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        text: modelData.description && modelData.description.length > 0
+                                              ? modelData.description : modelData.desktopId
+                                        color: root.textMutedColor
+                                        font.pixelSize: 16
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                SmallButton {
+                                    id: hostAppButton
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 108
+                                    height: 50
+                                    text: modelData.added ? "Remove" : "Add"
+                                    primary: !modelData.added
+                                    onClicked: {
+                                        if (modelData.added)
+                                            Settings.removeHostApp(modelData.appId)
+                                        else
+                                            Settings.addHostApp(modelData.appId)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item {
+                            visible: Settings.hostApps.length === 0
+                            width: parent.width
+                            height: 140
+                            Text {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 32, 520)
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "No Wayland-capable host applications found.\nInstall packages on the host OS, then reopen this page."
+                                color: root.textMutedColor
+                                font.pixelSize: 20
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                        Item { width: 1; height: 12 }
+                    }
+                }
+            }
+        }
+
+        // Reset Home layout confirmation dialog
+        VixenOverlay {
+            id: resetLayoutConfirmOverlay
+            anchors.fill: parent
+            z: 190
+            shown: root.resetLayoutConfirmOpen
+            color: "#99000000"
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.resetLayoutConfirmOpen = false
+            }
+
+            VixenPopupCard {
+                anchors.centerIn: parent
+                shown: root.resetLayoutConfirmOpen
+                width: parent.width - 64
+                height: 300
+                radius: 4
+                color: root.surfaceColor
+                border.color: root.borderStrongColor
+                border.width: 1
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {}
+                }
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 24
+                    spacing: 16
+
+                    Text {
+                        width: parent.width
+                        text: "Reset Home layout?"
+                        color: root.textPrimaryColor
+                        font.pixelSize: 28
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: "Restore the default six pinned shortcuts and reset the Home layout? Your custom shortcut order will be lost."
+                        color: root.textSecondaryColor
+                        font.pixelSize: 20
+                        wrapMode: Text.Wrap
+                        lineHeight: 1.15
+                    }
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 24
+                    spacing: 12
+
+                    SmallButton {
+                        width: 140
+                        height: 56
+                        text: "Cancel"
+                        onClicked: root.resetLayoutConfirmOpen = false
+                    }
+                    SmallButton {
+                        width: 170
+                        height: 56
+                        primary: true
+                        text: "Reset"
+                        onClicked: {
+                            root.resetLayoutConfirmOpen = false
+                            Settings.resetHomeLayout()
+                        }
+                    }
                 }
             }
         }

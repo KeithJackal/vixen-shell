@@ -22,8 +22,11 @@
 
 #include <QObject>
 #include <QHash>
+#include <QStringList>
+#include <QVariantList>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariant>
 #include "vixen-theme.h"
@@ -31,6 +34,20 @@
 
 class QDBusVirtualObject;
 class QFileSystemWatcher;
+
+struct VixenHostApp
+{
+    QString appId;
+    QString desktopId;
+    QString title;
+    QString description;
+    QString iconSource;
+    QString desktopFile;
+    QString program;
+    QStringList arguments;
+    bool mobile = false;
+    bool gtk = false;
+};
 
 class VixenSystem : public QObject
 {
@@ -43,6 +60,7 @@ class VixenSystem : public QObject
     Q_PROPERTY(bool headphonesConnected READ headphonesConnected NOTIFY audioRouteChanged)
     Q_PROPERTY(bool wifiEnabled READ wifiEnabled NOTIFY wirelessChanged)
     Q_PROPERTY(bool bluetoothEnabled READ bluetoothEnabled NOTIFY wirelessChanged)
+    Q_PROPERTY(bool usbDataEnabled READ usbDataEnabled NOTIFY usbDataChanged)
     Q_PROPERTY(QString powerSource READ powerSource NOTIFY batteryChanged)
     Q_PROPERTY(int brightnessPercent READ brightnessPercent NOTIFY brightnessChanged)
     Q_PROPERTY(int screenBrightnessPercent READ screenBrightnessPercent NOTIFY screenBrightnessChanged)
@@ -60,6 +78,13 @@ class VixenSystem : public QObject
     Q_PROPERTY(QString currentAppId READ currentAppId NOTIFY appStateChanged)
     Q_PROPERTY(bool screenOn READ screenOn NOTIFY screenOnChanged)
     Q_PROPERTY(int idleTimeoutSeconds READ idleTimeoutSeconds WRITE setIdleTimeoutSeconds NOTIFY idleTimeoutSecondsChanged)
+    // Home / All Apps screen layout and launcher debug state.
+    Q_PROPERTY(int homeShortcutCount READ homeShortcutCount NOTIFY homeLayoutChanged)
+    Q_PROPERTY(QStringList pinnedAppIds READ pinnedAppIds NOTIFY homeLayoutChanged)
+    Q_PROPERTY(bool dummyAppsEnabled READ dummyAppsEnabled NOTIFY debugChanged)
+    Q_PROPERTY(bool appsScreenDisabled READ appsScreenDisabled NOTIFY debugChanged)
+    Q_PROPERTY(QVariantList hostApps READ hostApps NOTIFY hostAppsChanged)
+    Q_PROPERTY(QStringList addedHostAppIds READ addedHostAppIds NOTIFY hostAppsChanged)
     Q_PROPERTY(QString accentName READ accentName NOTIFY themeChanged)
     Q_PROPERTY(QString accentColor READ accentColor NOTIFY themeChanged)
     Q_PROPERTY(QString backgroundColor READ backgroundColor NOTIFY themeChanged)
@@ -79,6 +104,7 @@ class VixenSystem : public QObject
     Q_PROPERTY(QString knobColor READ knobColor NOTIFY themeChanged)
     Q_PROPERTY(QString wallpaper READ wallpaper NOTIFY themeChanged)
     Q_PROPERTY(QString wallpaperSource READ wallpaperSource NOTIFY themeChanged)
+    Q_PROPERTY(bool wallpaperLight READ wallpaperLight NOTIFY themeChanged)
     Q_PROPERTY(bool nowPlayingVisible READ nowPlayingVisible NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString nowPlayingTitle READ nowPlayingTitle NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString nowPlayingAlbum READ nowPlayingAlbum NOTIFY nowPlayingChanged)
@@ -95,6 +121,7 @@ public:
     bool headphonesConnected() const { return m_headphonesConnected; }
     bool wifiEnabled() const { return m_wifiEnabled; }
     bool bluetoothEnabled() const { return m_bluetoothEnabled; }
+    bool usbDataEnabled() const { return m_usbDataEnabled; }
     QString powerSource() const { return m_powerSource; }
     int brightnessPercent() const { return m_brightnessPercent; }
     int screenBrightnessPercent() const { return m_screenBrightnessPercent; }
@@ -126,12 +153,23 @@ public:
     QString knobColor() const { return m_theme.knobColor; }
     QString wallpaper() const { return m_wallpaper; }
     QString wallpaperSource() const { return m_wallpaperSource; }
+    bool wallpaperLight() const { return m_wallpaperLight; }
     bool nowPlayingVisible() const { return m_nowPlayingVisible; }
     QString nowPlayingTitle() const { return m_nowPlayingTitle; }
     QString nowPlayingAlbum() const { return m_nowPlayingAlbum; }
     bool bootLogs() const { return m_bootLogs; }
+    int homeShortcutCount() const { return m_homeShortcutCount; }
+    QStringList pinnedAppIds() const { return m_pinnedAppIds; }
+    bool dummyAppsEnabled() const { return m_dummyAppsEnabled; }
+    bool appsScreenDisabled() const { return m_appsScreenDisabled; }
+    QVariantList hostApps() const { return m_hostAppsVariant; }
+    QStringList addedHostAppIds() const { return m_addedHostAppIds; }
     void setIdleTimeoutSeconds(int seconds);
     void refreshDebugState();
+    void reloadHomeLayout();
+    void refreshHostApps();
+    void reloadAddedHostApps();
+    QString hostAppsJson();
 
     // --- System polling / controls callable from QML ---------------------
     Q_INVOKABLE void refresh();
@@ -140,7 +178,14 @@ public:
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void toggleWifi();
     Q_INVOKABLE void toggleBluetooth();
+    Q_INVOKABLE void toggleUsbData();
     Q_INVOKABLE void setBrightness(int percent);
+    Q_INVOKABLE bool isAppPinned(const QString &appId) const;
+    Q_INVOKABLE void togglePinnedApp(const QString &appId);
+    Q_INVOKABLE void setPinnedAppOrder(const QStringList &appIds);
+    Q_INVOKABLE bool addHostApp(const QString &appId);
+    Q_INVOKABLE bool removeHostApp(const QString &appId);
+    Q_INVOKABLE void rescanHostApps();
     // Media hardware keys -> first org.mpris.MediaPlayer2.* service.
     Q_INVOKABLE void mediaPrevious();
     Q_INVOKABLE void mediaPlayPause();
@@ -175,6 +220,7 @@ signals:
     void volumeChanged();
     void audioRouteChanged();
     void wirelessChanged();
+    void usbDataChanged();
     void brightnessChanged();
     void screenBrightnessChanged();
     void volumeKey();
@@ -191,6 +237,9 @@ signals:
     void themeChanged();
     void nowPlayingChanged();
     void bootLogsChanged();
+    void homeLayoutChanged();
+    void hostAppsChanged();
+    void debugChanged();
     void firstFrameRendered();
 
 private:
@@ -199,6 +248,7 @@ private:
     void pollVolume();
     void pollHeadphones();
     void pollWireless();
+    void pollUsbData();
     void startWirelessBluetoothProbe(bool wifi);
     void finishWirelessProbe(bool wifi, bool bluetooth);
     bool networkManagerWirelessEnabled(bool *ok) const;
@@ -209,7 +259,9 @@ private:
     bool callAppControl(const QString &id, const QString &method, QVariant *result = nullptr);
     void sendAppControl(const QString &id, const QString &method);
     void sendAppControlArg(const QString &id, const QString &method, const QVariant &arg);
-    bool startAppProcess(const QString &id, const QString &program, const QStringList &args);
+    bool startAppProcess(const QString &id, const QString &program, const QStringList &args,
+                         bool hostApp = false);
+    bool launchHostApp(const QString &appId);
     void onAppFinished(int exitCode, QProcess::ExitStatus exitStatus);
     void setVolumeStep(const QString &step);
     // Power/session helpers.
@@ -237,6 +289,7 @@ private:
     bool m_headphonesConnected = false;
     bool m_wifiEnabled = false;
     bool m_bluetoothEnabled = false;
+    bool m_usbDataEnabled = false;
     bool m_volumePollInFlight = false;
     bool m_wirelessPollInFlight = false;
     QString m_powerSource = QStringLiteral("Battery");
@@ -285,7 +338,17 @@ private:
     VixenTheme m_theme;
     QString m_wallpaper = QStringLiteral("none");
     QString m_wallpaperSource;
+    bool m_wallpaperLight = false;
     bool m_bootLogs = false;
+    int m_homeShortcutCount = 6;
+    QStringList m_pinnedAppIds;
+    bool m_dummyAppsEnabled = false;
+    bool m_appsScreenDisabled = false;
+    QHash<QString, VixenHostApp> m_hostApps;
+    QVariantList m_hostAppsVariant;
+    QStringList m_addedHostAppIds;
+    bool m_hostAppsScanned = false;
+    class QThread *m_hostScanThread = nullptr;
     bool m_firstFrameNotified = false;
     bool m_bootComplete = false;
     quint64 m_wirelessApplyGeneration = 0;

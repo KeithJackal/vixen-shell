@@ -16,6 +16,10 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSysInfo>
@@ -55,6 +59,11 @@ QString vixenDebugDir()
 QString vixenDebugPath(const QString &name)
 {
     return QDir(vixenDebugDir()).filePath(name);
+}
+QStringList defaultPinnedAppIds()
+{
+    return { QStringLiteral("music"), QStringLiteral("files"), QStringLiteral("browser"),
+             QStringLiteral("notes"), QStringLiteral("settings"), QStringLiteral("terminal") };
 }
 } // namespace
 
@@ -429,6 +438,11 @@ SettingsBackend::SettingsBackend(QObject *parent)
     refreshWifiProfiles();
 
     loadAboutInfo();
+    {
+        QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
+        shellSettings.sync();
+        m_homeShortcutCount = qBound(1, shellSettings.value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+    }
     QDir().mkpath(vixenDebugDir());
     m_appControl = new SettingsControlObject(this, this);
     QDBusConnection sessionBus = QDBusConnection::sessionBus();
@@ -512,6 +526,28 @@ bool SettingsBackend::callShell(const QString &method, const QVariantList &args,
         return false;
     }
     return true;
+}
+
+QVariant SettingsBackend::callShellData(const QString &method, const QVariantList &args,
+                                        QString *error) const
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        if (error) *error = QStringLiteral("Session bus is not available");
+        return QVariant();
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.vixen.Shell"),
+        QStringLiteral("/org/vixen/Shell"),
+        QStringLiteral("org.vixen.Shell"),
+        method);
+    msg.setArguments(args);
+    const QDBusMessage reply = bus.call(msg, QDBus::Block, 4000);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        if (error) *error = QStringLiteral("Shell did not reply");
+        return QVariant();
+    }
+    return reply.arguments().value(0);
 }
 
 void SettingsBackend::showNotice(const QString &text)
@@ -838,6 +874,8 @@ void SettingsBackend::refreshDebugState()
     const bool usbCharging = QFile::exists(vixenDebugPath(QStringLiteral("usb-charging-disabled")));
     const bool usbNetOff = QFile::exists(vixenDebugPath(QStringLiteral("usb-network-disabled")));
     const bool disableGpu = QFile::exists(vixenDebugPath(QStringLiteral("disable-gpu-acceleration")));
+    const bool dummyApps = QFile::exists(vixenDebugPath(QStringLiteral("dummy-apps")));
+    const bool disableApps = QFile::exists(vixenDebugPath(QStringLiteral("disable-apps-screen")));
     QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     shellSettings.sync();
     const bool bootLogs = shellSettings.value(QStringLiteral("bootLogs"), false).toBool();
@@ -848,7 +886,9 @@ void SettingsBackend::refreshDebugState()
         usbCharging == m_debugUsbChargingDisabled &&
         bootLogs == m_debugBootLogs &&
         usbNetOff == m_debugUsbNetworkingDisabled &&
-        disableGpu == m_debugDisableGpuAcceleration)
+        disableGpu == m_debugDisableGpuAcceleration &&
+        dummyApps == m_debugDummyApps &&
+        disableApps == m_debugDisableAppsScreen)
         return;
     m_debugSmallCores = small;
     m_debugForceMaxBrightness = maxBright;
@@ -858,6 +898,8 @@ void SettingsBackend::refreshDebugState()
     m_debugBootLogs = bootLogs;
     m_debugUsbNetworkingDisabled = usbNetOff;
     m_debugDisableGpuAcceleration = disableGpu;
+    m_debugDummyApps = dummyApps;
+    m_debugDisableAppsScreen = disableApps;
     emit debugChanged();
 }
 
@@ -964,6 +1006,50 @@ void SettingsBackend::setDebugDisableGpuAcceleration(bool enabled)
     }
     if (!ok)
         showNotice(QStringLiteral("GPU acceleration: could not update debug marker"));
+    refreshDebugState();
+}
+
+void SettingsBackend::setDebugDummyApps(bool enabled)
+{
+    QDir().mkpath(vixenDebugDir());
+    const QString marker = vixenDebugPath(QStringLiteral("dummy-apps"));
+    bool ok = true;
+    if (enabled) {
+        QFile f(marker);
+        ok = f.open(QIODevice::WriteOnly);
+        if (ok) {
+            f.write("1\n");
+            f.close();
+        }
+    } else if (QFile::exists(marker)) {
+        ok = QFile::remove(marker);
+    }
+    if (!ok)
+        showNotice(QStringLiteral("Dummy apps: could not update debug marker"));
+    QString shellErr;
+    callShell(QStringLiteral("RefreshDebug"), QVariantList(), &shellErr);
+    refreshDebugState();
+}
+
+void SettingsBackend::setDebugDisableAppsScreen(bool enabled)
+{
+    QDir().mkpath(vixenDebugDir());
+    const QString marker = vixenDebugPath(QStringLiteral("disable-apps-screen"));
+    bool ok = true;
+    if (enabled) {
+        QFile f(marker);
+        ok = f.open(QIODevice::WriteOnly);
+        if (ok) {
+            f.write("1\n");
+            f.close();
+        }
+    } else if (QFile::exists(marker)) {
+        ok = QFile::remove(marker);
+    }
+    if (!ok)
+        showNotice(QStringLiteral("Apps screen: could not update debug marker"));
+    QString shellErr;
+    callShell(QStringLiteral("RefreshDebug"), QVariantList(), &shellErr);
     refreshDebugState();
 }
 
@@ -1912,12 +1998,17 @@ void SettingsBackend::poll()
         }
     }
 
-    // Idle timeout persisted by VixenSystem in Vixen/vixen-shell.
+    // Idle timeout and Home/Apps layout persisted by VixenSystem in Vixen/vixen-shell.
     QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     const int timeout = qBound(0, shellSettings.value(QStringLiteral("idleTimeoutSeconds"), 60).toInt(), 3600);
     if (timeout != m_idleTimeoutSeconds) {
         m_idleTimeoutSeconds = timeout;
         emit idleTimeoutChanged();
+    }
+    const int homeShortcuts = qBound(1, shellSettings.value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+    if (homeShortcuts != m_homeShortcutCount) {
+        m_homeShortcutCount = homeShortcuts;
+        emit homeLayoutChanged();
     }
 
     // Wi-Fi hardware presence and radio state. The WMT kernel device exists
@@ -2069,6 +2160,98 @@ void SettingsBackend::setIdleTimeout(int seconds)
         m_idleTimeoutSeconds = seconds;
         emit idleTimeoutChanged();
     }
+}
+
+void SettingsBackend::setHomeShortcutCount(int count)
+{
+    count = qBound(1, count, 7);
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
+    shellSettings.sync();
+    QStringList pinned = shellSettings.contains(QStringLiteral("pinnedApps"))
+            ? shellSettings.value(QStringLiteral("pinnedApps")).toStringList()
+            : defaultPinnedAppIds();
+    if (pinned.size() > count)
+        pinned = pinned.mid(0, count);
+    shellSettings.setValue(QStringLiteral("homeShortcutCount"), count);
+    shellSettings.setValue(QStringLiteral("pinnedApps"), pinned);
+    shellSettings.sync();
+    m_homeShortcutCount = count;
+    emit homeLayoutChanged();
+    QString err;
+    callShell(QStringLiteral("RefreshHomeLayout"), QVariantList(), &err);
+}
+
+void SettingsBackend::resetHomeLayout()
+{
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
+    shellSettings.setValue(QStringLiteral("homeShortcutCount"), 6);
+    shellSettings.setValue(QStringLiteral("pinnedApps"), defaultPinnedAppIds());
+    shellSettings.sync();
+    m_homeShortcutCount = 6;
+    emit homeLayoutChanged();
+    QString err;
+    callShell(QStringLiteral("RefreshHomeLayout"), QVariantList(), &err);
+    showNotice(QStringLiteral("Home layout reset to default"));
+}
+
+void SettingsBackend::showManageAppsPlaceholder()
+{
+    showNotice(QStringLiteral("Manage apps is a placeholder for now"));
+}
+
+void SettingsBackend::showInstallAppsPlaceholder()
+{
+    showNotice(QStringLiteral("Install apps is a placeholder for now"));
+}
+
+void SettingsBackend::refreshHostApps()
+{
+    QString err;
+    const QVariant data = callShellData(QStringLiteral("GetHostApps"), QVariantList(), &err);
+    QVariantList list;
+    if (data.isValid()) {
+        const QJsonDocument doc = QJsonDocument::fromJson(data.toString().toUtf8());
+        if (doc.isObject()) {
+            const QJsonArray apps = doc.object().value(QStringLiteral("apps")).toArray();
+            for (const QJsonValue &v : apps) {
+                const QJsonObject o = v.toObject();
+                QVariantMap m;
+                m.insert(QStringLiteral("appId"), o.value(QStringLiteral("appId")).toString());
+                m.insert(QStringLiteral("desktopId"), o.value(QStringLiteral("desktopId")).toString());
+                m.insert(QStringLiteral("title"), o.value(QStringLiteral("title")).toString());
+                m.insert(QStringLiteral("description"), o.value(QStringLiteral("description")).toString());
+                m.insert(QStringLiteral("iconSource"), o.value(QStringLiteral("iconSource")).toString());
+                m.insert(QStringLiteral("added"), o.value(QStringLiteral("added")).toBool());
+                list.append(m);
+            }
+        }
+    }
+    if (list != m_hostApps) {
+        m_hostApps = list;
+        emit hostAppsChanged();
+    }
+}
+
+void SettingsBackend::addHostApp(const QString &appId)
+{
+    QString err;
+    if (!callShell(QStringLiteral("AddHostApp"), QVariantList() << appId, &err)) {
+        showNotice(QStringLiteral("Add app: ") + err);
+        return;
+    }
+    refreshHostApps();
+    showNotice(QStringLiteral("App added to the app list"));
+}
+
+void SettingsBackend::removeHostApp(const QString &appId)
+{
+    QString err;
+    if (!callShell(QStringLiteral("RemoveHostApp"), QVariantList() << appId, &err)) {
+        showNotice(QStringLiteral("Remove app: ") + err);
+        return;
+    }
+    refreshHostApps();
+    showNotice(QStringLiteral("App removed from the app list"));
 }
 
 void SettingsBackend::setAccent(const QString &name)

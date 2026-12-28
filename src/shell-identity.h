@@ -6,4 +6,4 @@
  * (shown in Settings > About; the old Home footer build text was removed).
  */
 #define VIXEN_SHELL_NAME "Vixen"
-#define VIXEN_SHELL_VERSION "1.4.4"
+#define VIXEN_SHELL_VERSION "1.5"

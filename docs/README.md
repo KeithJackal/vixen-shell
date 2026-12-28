@@ -2,17 +2,21 @@
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
 running on the Vixen/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
-The custom Qt shell is **Vixen** (current version **1.4.4**, defined in
+The custom Qt shell is **Vixen** (current version **1.5**, defined in
 `/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
 
-**Vixen 1.4.4** adds the lockscreen Wi-Fi/Bluetooth/battery status row,
-streamlined lockscreen charging text, Quick Settings percentage + USB/AC
-connection mode display with animated recentering, a shared overlay scale/fade
-motion rule (`VixenMotion.js`, `VixenOverlay.qml`, `VixenPopupCard.qml`) used
-by system popups, app dialogs and OSDs, and fixes USB/AC power-source
-detection in `pollBattery()`.
+**Vixen 1.5** adds Home organize mode (long-press reorder, randomized shake,
+inline unpin confirmation, swipe-right removal), the shared header filter/sort
+standard (`VixenHeaderFilter.qml`) used by the Apps screen, Quick Settings
+interactive gesture/overscroll/borderless toggles with USB data and Settings
+shortcut, wallpaper-luminance-aware light theming, and external Wayland host
+app discovery/launching (Settings → Install apps, mobile form-factor env,
+GTK fullscreen, oversized-app pan joystick and second-gesture exit
+confirmation). It also includes the complete 1.4.x feature set (dynamic
+aspect-aware scaling, lockscreen/Quick Settings status polish, global overlay
+motion and device power/connectivity integration).
 
 ## Documents
 
@@ -116,7 +120,7 @@ detection in `pollBattery()`.
 - Seamless boot splash: recovery p1 initramfs hides kernel/console logs,
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
-  `Version 1.4.4` line right-aligned below it) to both framebuffer pages; the
+  `Version 1.5` line right-aligned below it) to both framebuffer pages; the
   shell keeps that splash painted while QML loads, fades in "Powered by Vixen"
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
@@ -196,7 +200,7 @@ detection in `pollBattery()`.
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
   lists OS name/version (`Nura edge · 3.18.119+ #25`), custom shell (`Vixen
-  1.4.4`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
+  1.5`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu
   (Settings → Debug tools) provides runtime-only test toggles: enable/disable

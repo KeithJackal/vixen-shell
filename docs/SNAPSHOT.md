@@ -8,9 +8,15 @@
 - `latest` symlink in `/home/keith/ymp-snapshots/` points to the newest snapshot.
 - Naming convention: `vixen-ymp-a1-YYYY-MM-DD-<milestone>`; never modify old
   snapshots; create a new directory each time.
-- Current newest: `vixen-ymp-a1-2026-12-28-vixen-1.4.4` (the 1.4.3
-  `vixen-ymp-a1-2026-12-27-vixen-1.4.3-bootfix` snapshot was retired locally
-  and from SN570; 1.4.0 fallback snapshots remain).
+- **Temporary snapshots** (explicitly requested rollback points, named
+  `*-temp-*`) may temporarily exceed the normal 3-snapshot retention limit
+  while a risky change is being evaluated. Delete the temporary snapshot once
+  the change is confirmed working and pushed (or when it is no longer needed).
+  Temporary snapshots are **never** given `fastboot/` or `reflash/` flashable
+  kits unless explicitly promoted to a milestone snapshot.
+- Current newest: `vixen-ymp-a1-2026-12-28-vixen-1.5` (the temporary
+  pre-Discover snapshot and the 1.4.4 snapshot were retired locally and from
+  SN570; 1.4.0 fallback snapshots remain as the fastboot fallback).
 
 Each snapshot contains:
 

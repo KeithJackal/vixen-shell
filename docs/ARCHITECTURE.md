@@ -199,6 +199,13 @@ status bar). Scaling is always a single uniform factor
 - The compositor sends Wayland `xdg_toplevel` configure sizes to every app on
   surface creation and on shell window resize (`surfaceToplevels`); apps sync
   their `VixenViewport` dimensions from the resulting window resize.
+- External host Wayland clients are launched with mobile form-factor reporting
+  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`) and
+  `QT_SCALE_FACTOR=2.0`, giving them a 360-wide phone logical viewport and
+  enabling mobile layouts in Kirigami/Plasma apps (e.g. Discover bottom
+  navigation). `QT_QUICK_CONTROLS_STYLE=org.kde.breeze` is also set when the
+  Breeze Qt Quick Controls style is installed. Bundled Vixen apps keep their
+  native 720-wide VixenViewport scaling.
 - Browser (GTK/WebKit) mirrors the same scale/aspect/span logic in
   `apps-src/browser/vixen-browser.py` (scaled CSS toolbar and zoom, centred
   content column, full-window background).
@@ -223,7 +230,7 @@ Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in
-`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.4.4"`,
+`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.5"`,
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 
@@ -235,8 +242,8 @@ whose `Window` (id `root`, 720x1280) holds everything. Z-order:
 | 0 (declaration order) | home screen, global back reveal chevron, placeholder app view, `ShellSurfaceItem` repeater |
 | 10 | `appBackdrop` — theme-background strip stretched behind the status bar (fades in with an app, follows back gestures in x, stays in place and fades out on home-gesture completion) |
 | 20 | status bar (66 px, transparent; icons/text overlay wallpaper on Home and `appBackdrop` in apps) |
-| 45 | left-edge back gesture `MouseArea` (width 60 px + 5 px slop/axis lock) |
-| 46 | bottom-edge home gesture `MouseArea` (height 56 px + peak/velocity tolerance) |
+| 45 | left-edge back gesture `DragHandler` zone (width 60 px + 5 px slop/axis lock; taps pass through to app controls) |
+| 46 | bottom-edge home gesture `DragHandler` zone (height 56 px + peak/velocity tolerance; taps pass through to app bottom bars) |
 | 70 | Quick Settings shade |
 | 99 | Virtual Keyboard `InputPanel` |
 | 110 | media/volume OSD cards (hidden when `activeApp === "Music"`) |
@@ -276,8 +283,11 @@ arrives, then crossfade the surface in (200 ms OutCubic); Home fades back in
 when no app is active. Gesture slides remain solid card translations.
 
 Quick Settings: greeting, large clock/date, vertical battery/charge status,
-WiFi/Bluetooth/Volume tiles, brightness slider (5–100% via sysfs
-`/sys/class/leds/lcd-backlight/brightness`), close by swipe up/outside/tap.
+borderless WiFi/Bluetooth/Volume/USB-data toggles, brightness slider
+(5–100% via sysfs `/sys/class/leds/lcd-backlight/brightness`), and a Settings
+shortcut. The shade is progress-driven: pulling the status bar tracks the
+gesture, pulling past fully open stretches the card downwards, and swiping up
+on the outside area or the pill closes it.
 
 Virtual keyboard: Qt Virtual Keyboard custom `vixen` style in
 `/opt/vixen-qt/qml/.../Styles/vixen/style.qml`; `InputPanel` slides up/down
@@ -348,6 +358,46 @@ transition):
   image/text preview pages, Music folder pages. Apps without internal context
   menus (Notes, Terminal) need nothing; Browser history back gestures inherit
   the shell Mode-1 fade automatically.
+
+### Header filter dropdown standard
+
+All header-based filters and sort menus use the shared
+`/opt/vixen-qt/qml/VixenHeaderFilter.qml` component (the Apps screen sort
+filter is the reference implementation):
+
+- The component renders a large section header with the filter trigger on the
+  right (`Sort · <current option>`). Tapping the trigger expands the header
+  downwards in place; filter options sit directly inside the expanded header
+  with no card/panel background, and the accent divider extends down to the
+  bottom of the expanded header.
+- Option rows are large touch targets (`66 px`) with an accent side marker and
+  accent text for the selected value. Selecting an option emits
+  `optionSelected(key)` and collapses the menu; host screens supply a
+  below-header outside-tap backdrop that calls `close()`.
+- Expansion/collapse and chevron rotation follow the shared `VixenMotion`
+  overlay timings (`overlayOpenDuration` / `overlayCloseDuration`, OutCubic),
+  so every header-based filter has the same motion and visual contract.
+- Hosts supply `title`, `options` (`{ key, label }` entries), `currentKey`,
+  `prefix`, theme colours and `chevronSource`; content anchors below the
+  component's `bottom` so the list/viewport moves smoothly as the header
+  expands.
+
+### Home organize mode and Apps screen
+
+Long-pressing a Home shortcut enters organize mode: each row shakes with a
+per-row randomized phase, drag handles reorder pinned shortcuts, the pin icon
+opens an inline unpin confirmation, and swipe-right removes a shortcut with a
+staggered lift. Tapping outside locks the new order. Settings → Home / Apps
+sets the Home shortcut count (1–7) and resets the layout.
+
+All Apps uses the same `VixenHeaderFilter.qml` header filter for sorting
+(Name, Pinned, Recently added). Settings → Home / Apps → **Install apps**
+scans `.desktop` entries in a background thread for Wayland-capable host apps,
+persists selected IDs in `addedHostApps`, and launches them in All Apps.
+External host apps run Wayland-only; GTK apps use `GSK_RENDERER=cairo` and a
+fullscreen configure to avoid CSD titlebars, oversized desktop surfaces get
+the pan joystick unless the entry is marked mobile, and host back/home
+gestures require a second gesture within 3 seconds.
 
 ### Home gesture (bottom edge, 56 px)
 
@@ -458,9 +508,9 @@ removed).
   `x,y` (the Flickable contentItem properties) — half Qt's default 400 ms fixup — so the stretch/recoil
   feel is identical and twice as fast everywhere.
 - Quick Settings toggles are borderless icon+label columns (no per-toggle card
-  backgrounds) inside the single grouped panel with scaled icons; there are
-  four toggles (WiFi, Bluetooth, Volume, dummy Flashlight placeholder). The drag
-  handle pill moved from the panel top to below the bottom hint text.
+  backgrounds) inside the single grouped panel with scaled icons: WiFi,
+  Bluetooth, Volume and USB data. The drag handle pill sits below the bottom
+  hint text, and the Settings shortcut opens the Settings app from the panel.
 
 ## 5.1 Connectivity (Wi-Fi / Bluetooth)
 

@@ -11,7 +11,8 @@ project.
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.4.4** (`src/shell-identity.h`).
+Current version: **Vixen 1.5** (`src/shell-identity.h`).
+
 
 
 ## Socials and external contact
@@ -23,7 +24,49 @@ Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 <img width="51.2" height="51.2" alt="Keith" src="https://github.com/user-attachments/assets/e656c001-9c01-4c36-ab86-030a8615ca6b" />
 
 ## Release notes
-New in 1.4.4:
+
+Vixen 1.5 is the unified standalone release: it includes the complete 1.4.x
+feature set (dynamic aspect-aware scaling, host hardware detection, the GPU
+acceleration debug toggle, device power/connectivity integration, lockscreen
+and Quick Settings status polish, and shared global overlay motion) together
+with the 1.5 Home, Apps, Quick Settings, theme and external host-app work.
+
+New in 1.5:
+- **Home organize mode:** long-press a Home shortcut to enter reorder mode with
+  a per-row randomized shake, drag reordering, inline unpin confirmation,
+  swipe-right removal with staggered lift animation, and tap-outside to lock
+  the new order. Pin/unpin prompts handle a full Home screen, and Settings →
+  Home / Apps can change the number of Home shortcuts (1–7) or reset the layout.
+- **Apps screen and shared header filter:** new `VixenHeaderFilter.qml`
+  standard provides the inline expanding header/filter dropdown used by the
+  Apps screen sort menu (Name, Pinned, Recently added); App list, pin badges
+  and scroll position stay aligned while sorting.
+- **Quick Settings gestures and controls:** progress-driven pull-down sheet,
+  swipe up outside the card or on its pill to close, downward overscroll
+  stretch, borderless toggles, USB data toggle and a Settings shortcut. Cached
+  layers keep the shade and battery/charge animations smooth.
+- **External Wayland host apps:** Settings → Home / Apps → **Install apps**
+  discovers compatible external Wayland `.desktop` entries in a background
+  thread, looks up their icons and persists selections in `addedHostApps`.
+  Host apps launch Wayland-only with GTK fullscreen/no-titlebar handling,
+  oversized desktop app pan joystick (skipped for mobile apps), second-gesture
+  back/home exit confirmation, and mobile form-factor reporting
+  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
+  `QT_SCALE_FACTOR=2.0`, Breeze Qt Quick Controls style when available) so
+  adaptive apps such as KDE Discover use their phone layout.
+- **Theme and lockscreen polish:** wallpaper luminance detection in C++
+  (`wallpaperLight`) adapts Home/lock-screen text, icons and status-bar shades
+  for light wallpapers, removes the white-theme overlay, and adds accent icon
+  shadows only where light wallpaper needs them.
+- **Gesture input fix:** left-edge back and bottom-edge home gestures now use
+  `DragHandler` zones so normal taps pass through to app controls (such as
+  Discover’s hamburger menu and bottom navigation), while edge swipes still
+  work as before.
+- **Settings controls:** new Home / Apps screen with shortcut count, manage-apps
+  and install-apps entries, plus Debug toggles for the Apps screen and dummy
+  apps (both off by default).
+
+Included from 1.4.4:
 - Lockscreen status row under the date (left-aligned): Wi-Fi, Bluetooth and an
   icon-only battery (disabled radios stay grey; the charging bolt slides/fades
   in from the left). The bottom charge row shows only the percentage while
@@ -81,6 +124,10 @@ stay in one tree with no device-only fork.
   user drags remain immediate.
 - Foreground Wayland app lifecycle with the `org.vixen.App.<id>` D-Bus control
   protocol and `org.vixen.Shell` service (documented in `docs/APPS.md`).
+  External host apps can be discovered, added and launched from Settings →
+  Home / Apps → Install apps; they receive mobile form-factor environment
+  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
+  `QT_SCALE_FACTOR=2.0`) so adaptive phone interfaces pick their mobile layout.
 - Hardware-aware `VixenSystem` backend:
   - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
     detection, sysfs battery/charging, libhybris/Mali client environment,
@@ -147,10 +194,11 @@ stay in one tree with no device-only fork.
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.4.4`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.5`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
+| `qml/VixenHeaderFilter.qml` | System-standard header with inline expanding filter/sort dropdown (no card background, extending accent divider). |
 | `qml/VixenContextTransition.qml` | Shared forward context-menu transition helper. |
 | `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
 | `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |

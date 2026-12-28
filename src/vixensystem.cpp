@@ -29,9 +29,15 @@
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QKeyEvent>
 #include <QProcess>
 #include <QRegularExpression>
@@ -39,6 +45,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QSysInfo>
+#include <QThread>
 #include <QUrl>
 
 #include <memory>
@@ -57,6 +64,12 @@ inline QString debugDir() { return VixenPaths::debugDir(); }
 inline QString debugMaxBrightnessFile() { return QDir(debugDir()).filePath(QStringLiteral("max-brightness")); }
 inline QString debugBrightnessSavedFile() { return QDir(debugDir()).filePath(QStringLiteral("brightness-saved")); }
 
+QStringList defaultPinnedAppIds()
+{
+    return { QStringLiteral("music"), QStringLiteral("files"), QStringLiteral("browser"),
+             QStringLiteral("notes"), QStringLiteral("settings"), QStringLiteral("terminal") };
+}
+
 QString readSysText(const QString &path)
 {
     if (path.isEmpty())
@@ -65,6 +78,336 @@ QString readSysText(const QString &path)
     if (!f.open(QIODevice::ReadOnly))
         return QString();
     return QString::fromUtf8(f.readAll()).trimmed();
+}
+
+bool computeWallpaperLight(const QString &source)
+{
+    if (source.isEmpty())
+        return false;
+    const QUrl url(source);
+    const QString path = url.isLocalFile() ? url.toLocalFile() : source;
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile())
+        return false;
+    if (info.suffix().compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly))
+            return false;
+        const QString text = QString::fromUtf8(f.readAll());
+        static const QRegularExpression re(QStringLiteral("#([0-9a-fA-F]{6})"));
+        auto it = re.globalMatch(text);
+        double sum = 0.0;
+        int count = 0;
+        while (it.hasNext()) {
+            const QString hex = it.next().captured(1);
+            const int r = hex.mid(0, 2).toInt(nullptr, 16);
+            const int g = hex.mid(2, 2).toInt(nullptr, 16);
+            const int b = hex.mid(4, 2).toInt(nullptr, 16);
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+            ++count;
+        }
+        return count > 0 && (sum / count) >= 0.62;
+    }
+    QImage img(path);
+    if (img.isNull())
+        return false;
+    img = img.scaled(64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+              .convertToFormat(QImage::Format_RGBA8888);
+    double sum = 0.0;
+    int count = 0;
+    for (int y = 0; y < img.height(); ++y) {
+        const uchar *line = img.constScanLine(y);
+        for (int x = 0; x < img.width(); ++x) {
+            const uchar *px = line + x * 4;
+            const double alpha = px[3] / 255.0;
+            if (alpha < 0.06)
+                continue;
+            sum += (0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]) / 255.0;
+            ++count;
+        }
+    }
+    return count > 0 && (sum / count) >= 0.62;
+}
+
+QHash<QString, QString> readDesktopEntry(const QString &path)
+{
+    QHash<QString, QString> values;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return values;
+    const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+    bool inEntry = false;
+    for (QString line : lines) {
+        line.remove(QLatin1Char('\r'));
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QLatin1Char('['))) {
+            inEntry = (trimmed == QStringLiteral("[Desktop Entry]"));
+            continue;
+        }
+        if (!inEntry || trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
+            continue;
+        const int eq = trimmed.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString key = trimmed.left(eq).trimmed();
+        const QString value = trimmed.mid(eq + 1).trimmed();
+        if (!values.contains(key))
+            values.insert(key, value);
+    }
+    return values;
+}
+
+QStringList parseDesktopExec(const QString &raw)
+{
+    QString cleaned = raw;
+    cleaned.replace(QStringLiteral("%%"), QStringLiteral("%__VIXEN_PCT__"));
+    static const QRegularExpression fieldCode(QStringLiteral("%[fFuUdDnNickvm]"));
+    cleaned.remove(fieldCode);
+    cleaned.replace(QStringLiteral("%__VIXEN_PCT__"), QStringLiteral("%"));
+    return QProcess::splitCommand(cleaned);
+}
+
+QString checkExecutableFromParts(const QStringList &parts)
+{
+    int i = 0;
+    while (i < parts.size()) {
+        const QString token = parts.at(i);
+        if (token == QLatin1String("env")) {
+            ++i;
+            while (i < parts.size() && (parts.at(i).startsWith(QLatin1Char('-'))
+                                       || parts.at(i).contains(QLatin1Char('=')))) {
+                ++i;
+            }
+            continue;
+        }
+        if (token.contains(QLatin1Char('='))) {
+            ++i;
+            continue;
+        }
+        return token.startsWith(QLatin1Char('/')) ? token
+                                                    : QStandardPaths::findExecutable(token);
+    }
+    return QString();
+}
+
+bool hasQtWaylandPlatformPlugin()
+{
+    static int cached = -1;
+    if (cached >= 0)
+        return cached != 0;
+    bool found = false;
+    const QStringList dirs = {
+        QStringLiteral("/usr/lib/qt6/plugins/platforms"),
+        QStringLiteral("/usr/lib/qt5/plugins/platforms"),
+        QStringLiteral("/usr/lib64/qt6/plugins/platforms"),
+        QStringLiteral("/usr/lib64/qt5/plugins/platforms")
+    };
+    for (const QString &dirPath : dirs) {
+        QDir dir(dirPath);
+        if (dir.exists() && !dir.entryList(QStringList() << QStringLiteral("libqwayland*.so"),
+                                           QDir::Files).isEmpty()) {
+            found = true;
+            break;
+        }
+    }
+    cached = found ? 1 : 0;
+    return found;
+}
+
+struct HostExecutableInfo
+{
+    bool wayland = false;
+    bool gtk = false;
+};
+
+HostExecutableInfo detectHostExecutable(const QStringList &parts)
+{
+    HostExecutableInfo info;
+    const QString path = checkExecutableFromParts(parts);
+    if (path.isEmpty())
+        return info;
+    static QHash<QString, HostExecutableInfo> cache;
+    auto it = cache.find(path);
+    if (it != cache.end())
+        return it.value();
+    const QFileInfo fi(path);
+    if (fi.exists() && fi.isFile()) {
+        QString ldd = QStandardPaths::findExecutable(QStringLiteral("ldd"));
+        if (ldd.isEmpty() && QFileInfo::exists(QStringLiteral("/usr/sbin/ldd")))
+            ldd = QStringLiteral("/usr/sbin/ldd");
+        if (!ldd.isEmpty()) {
+            QProcess p;
+            p.start(ldd, QStringList() << path);
+            if (p.waitForStarted(300) && p.waitForFinished(1800)) {
+                const QString out = QString::fromUtf8(p.readAllStandardOutput()
+                                                      + p.readAllStandardError());
+                info.gtk = out.contains(QStringLiteral("libgtk-3"))
+                        || out.contains(QStringLiteral("libgtk-4"));
+                if (out.contains(QStringLiteral("libwayland-client"))
+                        || out.contains(QStringLiteral("libwayland-egl"))
+                        || out.contains(QStringLiteral("libwayland-cursor"))
+                        || info.gtk
+                        || out.contains(QStringLiteral("libSDL2"))) {
+                    info.wayland = true;
+                } else if ((out.contains(QStringLiteral("libQt6Gui"))
+                            || out.contains(QStringLiteral("libQt5Gui")))
+                           && hasQtWaylandPlatformPlugin()) {
+                    info.wayland = true;
+                }
+            } else if (p.state() != QProcess::NotRunning) {
+                p.kill();
+                p.waitForFinished(200);
+            }
+        }
+    }
+    cache.insert(path, info);
+    return info;
+}
+
+QString findHostIconFile(const QString &iconName)
+{
+    if (iconName.isEmpty())
+        return QString();
+    if (iconName.startsWith(QLatin1Char('/'))) {
+        const QFileInfo fi(iconName);
+        if (fi.exists() && fi.isFile())
+            return QUrl::fromLocalFile(fi.absoluteFilePath()).toString();
+        return QString();
+    }
+    static bool built = false;
+    static QHash<QString, QString> index;
+    if (!built) {
+        built = true;
+        const QString home = QDir::homePath();
+        const QStringList roots = {
+            QStringLiteral("/usr/share/icons"),
+            QStringLiteral("/usr/local/share/icons"),
+            home + QStringLiteral("/.local/share/icons"),
+            QStringLiteral("/usr/share/pixmaps"),
+            QStringLiteral("/var/lib/flatpak/exports/share/icons"),
+            home + QStringLiteral("/.local/share/flatpak/exports/share/icons")
+        };
+        for (const QString &root : roots) {
+            if (!QDir(root).exists())
+                continue;
+            QDirIterator it(root, QStringList() << QStringLiteral("*.svg")
+                                                << QStringLiteral("*.png"),
+                            QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString file = it.next();
+                const QFileInfo fi(file);
+                const QString key = fi.completeBaseName();
+                if (key.isEmpty())
+                    continue;
+                int score = 0;
+                if (fi.suffix().compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0)
+                    score += 20;
+                if (file.contains(QStringLiteral("/scalable/")))
+                    score += 10;
+                if (file.contains(QStringLiteral("/hicolor/")))
+                    score += 5;
+                if (file.contains(QStringLiteral("/apps/")))
+                    score += 3;
+                auto existing = index.find(key);
+                if (existing == index.end()) {
+                    index.insert(key, file);
+                } else {
+                    const QString old = existing.value();
+                    int oldScore = 0;
+                    if (old.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) oldScore += 20;
+                    if (old.contains(QStringLiteral("/scalable/"))) oldScore += 10;
+                    if (old.contains(QStringLiteral("/hicolor/"))) oldScore += 5;
+                    if (old.contains(QStringLiteral("/apps/"))) oldScore += 3;
+                    if (score > oldScore)
+                        existing.value() = file;
+                }
+            }
+        }
+    }
+    const QString path = index.value(iconName);
+    return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
+}
+
+QHash<QString, VixenHostApp> scanHostApplications()
+{
+    QHash<QString, VixenHostApp> scanned;
+    const QString home = QDir::homePath();
+    const QStringList appDirs = {
+        home + QStringLiteral("/.local/share/applications"),
+        QStringLiteral("/usr/local/share/applications"),
+        QStringLiteral("/usr/share/applications"),
+        QStringLiteral("/var/lib/flatpak/exports/share/applications"),
+        home + QStringLiteral("/.local/share/flatpak/exports/share/applications"),
+        QStringLiteral("/var/lib/snapd/desktop/applications")
+    };
+    QStringList seenDesktopIds;
+    for (const QString &dirPath : appDirs) {
+        QDir dir(dirPath);
+        if (!dir.exists())
+            continue;
+        const QStringList files = dir.entryList(QStringList() << QStringLiteral("*.desktop"),
+                                                QDir::Files, QDir::Name);
+        for (const QString &fileName : files) {
+            const QString desktopId = fileName.left(fileName.size() - 8);
+            if (desktopId.isEmpty() || seenDesktopIds.contains(desktopId))
+                continue;
+            const QString fullPath = dir.absoluteFilePath(fileName);
+            const QHash<QString, QString> values = readDesktopEntry(fullPath);
+            if (values.isEmpty())
+                continue;
+            seenDesktopIds.append(desktopId);
+            if (values.value(QStringLiteral("Type")) != QStringLiteral("Application"))
+                continue;
+            auto isTrue = [&values](const QString &key) {
+                const QString v = values.value(key).trimmed().toLower();
+                return v == QLatin1String("true") || v == QLatin1String("1");
+            };
+            if (isTrue(QStringLiteral("NoDisplay")) || isTrue(QStringLiteral("Hidden"))
+                    || isTrue(QStringLiteral("Terminal")))
+                continue;
+            const QString execRaw = values.value(QStringLiteral("Exec")).trimmed();
+            if (execRaw.isEmpty())
+                continue;
+            const QString tryExec = values.value(QStringLiteral("TryExec")).trimmed();
+            if (!tryExec.isEmpty() && QStandardPaths::findExecutable(tryExec).isEmpty()
+                    && !QFileInfo::exists(tryExec))
+                continue;
+            const QStringList originalParts = parseDesktopExec(execRaw);
+            if (originalParts.isEmpty())
+                continue;
+            const HostExecutableInfo execInfo = detectHostExecutable(originalParts);
+            if (!execInfo.wayland)
+                continue;
+            QStringList launchParts = originalParts;
+            QString program = launchParts.takeFirst();
+            QString resolvedProgram = program.startsWith(QLatin1Char('/'))
+                    ? program : QStandardPaths::findExecutable(program);
+            if (resolvedProgram.isEmpty() && program == QLatin1String("env"))
+                resolvedProgram = QStandardPaths::findExecutable(QStringLiteral("env"));
+            if (resolvedProgram.isEmpty() || !QFileInfo::exists(resolvedProgram))
+                continue;
+            VixenHostApp app;
+            app.appId = QStringLiteral("host:") + desktopId;
+            app.desktopId = desktopId;
+            app.desktopFile = fullPath;
+            app.title = values.value(QStringLiteral("Name")).trimmed();
+            if (app.title.isEmpty())
+                app.title = desktopId;
+            app.description = values.value(QStringLiteral("Comment")).trimmed();
+            app.iconSource = findHostIconFile(values.value(QStringLiteral("Icon")).trimmed());
+            app.program = resolvedProgram;
+            app.arguments = launchParts;
+            const QString formFactor = (values.value(QStringLiteral("X-Purism-FormFactor")) + QLatin1Char(';')
+                                        + values.value(QStringLiteral("X-KDE-FormFactor"))).toLower();
+            app.mobile = formFactor.contains(QStringLiteral("mobile"))
+                    || formFactor.contains(QStringLiteral("phone"))
+                    || isTrue(QStringLiteral("X-KDE-Mobile"))
+                    || isTrue(QStringLiteral("X-Vixen-Mobile"));
+            app.gtk = execInfo.gtk;
+            scanned.insert(app.appId, app);
+        }
+    }
+    return scanned;
 }
 
 /*
@@ -295,6 +638,12 @@ public:
                 QTimer::singleShot(0, m_system, [this]() { m_system->refreshDebugState(); });
                 return true;
             }
+            if (member == QStringLiteral("RefreshHomeLayout")) {
+                reply.setArguments(QVariantList() << true);
+                connection.send(reply);
+                QTimer::singleShot(0, m_system, [this]() { m_system->reloadHomeLayout(); });
+                return true;
+            }
             if (member == QStringLiteral("SetBrightness")) {
                 const int pct = message.arguments().value(0).toInt();
                 const bool ok = pct >= 5 && pct <= 100;
@@ -335,6 +684,29 @@ public:
                             m_system->toggleBluetooth();
                     });
                 }
+                return true;
+            }
+            if (member == QStringLiteral("GetHostApps")) {
+                reply.setArguments(QVariantList() << m_system->hostAppsJson());
+                connection.send(reply);
+                return true;
+            }
+            if (member == QStringLiteral("RefreshHostApps")) {
+                QTimer::singleShot(0, m_system, [this]() { m_system->refreshHostApps(); });
+                reply.setArguments(QVariantList() << true);
+                connection.send(reply);
+                return true;
+            }
+            if (member == QStringLiteral("AddHostApp")) {
+                const bool ok = m_system->addHostApp(message.arguments().value(0).toString());
+                reply.setArguments(QVariantList() << ok);
+                connection.send(reply);
+                return true;
+            }
+            if (member == QStringLiteral("RemoveHostApp")) {
+                const bool ok = m_system->removeHostApp(message.arguments().value(0).toString());
+                reply.setArguments(QVariantList() << ok);
+                connection.send(reply);
                 return true;
             }
         }
@@ -418,6 +790,7 @@ VixenSystem::VixenSystem(QObject *parent)
     pollVolume();
     pollHeadphones();
     pollWireless();
+    pollUsbData();
     pollBrightness();
     syncBacklightInterfaces();
 
@@ -438,23 +811,35 @@ VixenSystem::VixenSystem(QObject *parent)
     m_themeWatcher->addPath(themeDir);
     if (QFileInfo::exists(m_themeSettings->fileName()))
         m_themeWatcher->addPath(m_themeSettings->fileName());
+    if (QFileInfo::exists(m_settings->fileName()))
+        m_themeWatcher->addPath(m_settings->fileName());
+    reloadAddedHostApps();
+    QTimer::singleShot(400, this, &VixenSystem::refreshHostApps);
+    auto rewatchConfigFiles = [this]() {
+        for (const QString &path : { m_themeSettings->fileName(), m_settings->fileName() }) {
+            if (!m_themeWatcher->files().contains(path) && QFileInfo::exists(path))
+                m_themeWatcher->addPath(path);
+        }
+    };
     connect(m_themeWatcher, &QFileSystemWatcher::directoryChanged,
-            this, [this]() {
+            this, [this, rewatchConfigFiles]() {
         loadTheme();
         loadBootLogs();
-        if (!m_themeWatcher->files().contains(m_themeSettings->fileName()) &&
-            QFileInfo::exists(m_themeSettings->fileName()))
-            m_themeWatcher->addPath(m_themeSettings->fileName());
+        reloadHomeLayout();
+        reloadAddedHostApps();
+        rewatchConfigFiles();
     });
     connect(m_themeWatcher, &QFileSystemWatcher::fileChanged,
-            this, [this]() {
+            this, [this, rewatchConfigFiles]() {
         loadTheme();
-        if (!m_themeWatcher->files().contains(m_themeSettings->fileName()) &&
-            QFileInfo::exists(m_themeSettings->fileName()))
-            m_themeWatcher->addPath(m_themeSettings->fileName());
+        loadBootLogs();
+        reloadHomeLayout();
+        reloadAddedHostApps();
+        rewatchConfigFiles();
     });
     loadTheme();
     loadBootLogs();
+    reloadHomeLayout();
     QDir().mkpath(debugDir());
     m_debugWatcher = new QFileSystemWatcher(this);
     m_debugWatcher->addPath(debugDir());
@@ -585,6 +970,7 @@ void VixenSystem::refresh()
 {
     pollBattery();
     pollBrightness();
+    pollUsbData();
     if ((m_refreshTick++ % 2) == 0)
         pollVolume();
 }
@@ -872,6 +1258,38 @@ void VixenSystem::toggleWifi()
     QTimer::singleShot(300, this, &VixenSystem::pollWireless);
 }
 
+void VixenSystem::pollUsbData()
+{
+    const QString path = QStringLiteral("/sys/class/android_usb/android0/enable");
+    const bool enabled = QFileInfo::exists(path) && readSysText(path) == QStringLiteral("1");
+    if (enabled != m_usbDataEnabled) {
+        m_usbDataEnabled = enabled;
+        emit usbDataChanged();
+    }
+}
+
+void VixenSystem::toggleUsbData()
+{
+    const QString helper = QStringLiteral("/usr/local/sbin/vixen-debugctl");
+    if (!QFileInfo::exists(helper)) {
+        pollUsbData();
+        return;
+    }
+    const bool target = !m_usbDataEnabled;
+    QProcess p;
+    p.start(helper, { QStringLiteral("usb"),
+                      target ? QStringLiteral("normal") : QStringLiteral("data-off") });
+    if (!p.waitForFinished(6000) ||
+        p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(300);
+        }
+    }
+    pollUsbData();
+    QTimer::singleShot(350, this, &VixenSystem::pollUsbData);
+}
+
 void VixenSystem::toggleBluetooth()
 {
     ++m_wirelessApplyGeneration;
@@ -930,61 +1348,70 @@ void VixenSystem::refreshDebugState()
     const QString maxBrightnessFile = debugMaxBrightnessFile();
     const QString savedBrightnessFile = debugBrightnessSavedFile();
     const bool force = QFile::exists(maxBrightnessFile);
-    if (force == m_debugForceMaxBrightness)
-        return;
-    int maxv = readBacklightValue(QStringLiteral("max_brightness"));
-    if (maxv <= 0)
-        maxv = 255;
-    if (force) {
-        m_debugForceMaxBrightness = true;
-        if (!QFile::exists(savedBrightnessFile)) {
-            int raw = readBacklightValue(QStringLiteral("brightness"));
-            if (raw <= 0)
-                raw = qRound(maxv * qBound(5, m_brightnessPercent, 100) / 100.0);
-            if (raw > 0) {
-                QFile f(savedBrightnessFile);
-                if (f.open(QIODevice::WriteOnly)) {
-                    f.write(QByteArray::number(raw));
-                    f.close();
+    if (force != m_debugForceMaxBrightness) {
+        int maxv = readBacklightValue(QStringLiteral("max_brightness"));
+        if (maxv <= 0)
+            maxv = 255;
+        if (force) {
+            m_debugForceMaxBrightness = true;
+            if (!QFile::exists(savedBrightnessFile)) {
+                int raw = readBacklightValue(QStringLiteral("brightness"));
+                if (raw <= 0)
+                    raw = qRound(maxv * qBound(5, m_brightnessPercent, 100) / 100.0);
+                if (raw > 0) {
+                    QFile f(savedBrightnessFile);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        f.write(QByteArray::number(raw));
+                        f.close();
+                    }
                 }
             }
-        }
-        if (m_screenOn) {
-            if (m_backlightAnimTimer)
-                m_backlightAnimTimer->stop();
-            m_dimTimer.stop();
-            m_dimmed = false;
-            m_brightnessRawBeforeDim = -1;
-            writeBacklightRaw(maxv);
-            if (m_brightnessPercent != 100) {
-                m_brightnessPercent = 100;
-                emit brightnessChanged();
-            }
-            if (m_screenBrightnessPercent != 100) {
-                m_screenBrightnessPercent = 100;
-                emit screenBrightnessChanged();
-            }
-        }
-    } else {
-        m_debugForceMaxBrightness = false;
-        const int saved = readSysText(savedBrightnessFile).toInt();
-        QFile::remove(savedBrightnessFile);
-        if (saved > 0) {
             if (m_screenOn) {
                 if (m_backlightAnimTimer)
                     m_backlightAnimTimer->stop();
-                writeBacklightRaw(saved);
-                QTimer::singleShot(60, this, &VixenSystem::pollBrightness);
-                restartIdleTimer();
-            } else {
-                m_backlightRawBeforeOff = saved;
-                QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
-                if (f.open(QIODevice::WriteOnly)) {
-                    f.write(QByteArray::number(saved));
-                    f.close();
+                m_dimTimer.stop();
+                m_dimmed = false;
+                m_brightnessRawBeforeDim = -1;
+                writeBacklightRaw(maxv);
+                if (m_brightnessPercent != 100) {
+                    m_brightnessPercent = 100;
+                    emit brightnessChanged();
+                }
+                if (m_screenBrightnessPercent != 100) {
+                    m_screenBrightnessPercent = 100;
+                    emit screenBrightnessChanged();
+                }
+            }
+        } else {
+            m_debugForceMaxBrightness = false;
+            const int saved = readSysText(savedBrightnessFile).toInt();
+            QFile::remove(savedBrightnessFile);
+            if (saved > 0) {
+                if (m_screenOn) {
+                    if (m_backlightAnimTimer)
+                        m_backlightAnimTimer->stop();
+                    writeBacklightRaw(saved);
+                    QTimer::singleShot(60, this, &VixenSystem::pollBrightness);
+                    restartIdleTimer();
+                } else {
+                    m_backlightRawBeforeOff = saved;
+                    QFile f(VixenPaths::runtimeStatePath(QStringLiteral("vixen-qt-backlight-saved")));
+                    if (f.open(QIODevice::WriteOnly)) {
+                        f.write(QByteArray::number(saved));
+                        f.close();
+                    }
                 }
             }
         }
+    }
+
+    // Launcher debug markers (runtime-only, under /run/vixen-debug).
+    const bool dummyApps = QFile::exists(QDir(debugDir()).filePath(QStringLiteral("dummy-apps")));
+    const bool disableApps = QFile::exists(QDir(debugDir()).filePath(QStringLiteral("disable-apps-screen")));
+    if (dummyApps != m_dummyAppsEnabled || disableApps != m_appsScreenDisabled) {
+        m_dummyAppsEnabled = dummyApps;
+        m_appsScreenDisabled = disableApps;
+        emit debugChanged();
     }
 }
 
@@ -1110,19 +1537,22 @@ void VixenSystem::loadTheme()
     const QString rawWallpaper = m_themeSettings->value(QStringLiteral("wallpaper"), QStringLiteral("none")).toString().trimmed();
     const QString wallpaper = rawWallpaper.isEmpty() ? QStringLiteral("none") : rawWallpaper;
     const QString wallpaperSource = resolveWallpaperSource(wallpaper);
+    const bool wallpaperLight = (wallpaperSource == m_wallpaperSource)
+            ? m_wallpaperLight : computeWallpaperLight(wallpaperSource);
     const VixenTheme theme = vixenMakeTheme(rawAccent, rawBackground);
     // Keep the early boot-splash raw/PNG selector in sync with the saved theme.
     updateSplashLinks();
     if (theme.accentName != m_theme.accentName ||
         theme.backgroundName != m_theme.backgroundName ||
         theme.light != m_theme.light ||
-        theme.accentColor != m_theme.accentColor ||
         theme.backgroundColor != m_theme.backgroundColor ||
         wallpaper != m_wallpaper ||
-        wallpaperSource != m_wallpaperSource) {
+        wallpaperSource != m_wallpaperSource ||
+        wallpaperLight != m_wallpaperLight) {
         m_theme = theme;
         m_wallpaper = wallpaper;
         m_wallpaperSource = wallpaperSource;
+        m_wallpaperLight = wallpaperLight;
         emit themeChanged();
     }
 }
@@ -1261,6 +1691,214 @@ void VixenSystem::loadBootLogs()
         return;
     m_bootLogs = enabled;
     emit bootLogsChanged();
+}
+
+void VixenSystem::reloadHomeLayout()
+{
+    if (!m_settings)
+        return;
+    m_settings->sync();
+    const int count = qBound(1, m_settings->value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+    QStringList pinned = m_settings->contains(QStringLiteral("pinnedApps"))
+            ? m_settings->value(QStringLiteral("pinnedApps")).toStringList()
+            : defaultPinnedAppIds();
+    QStringList clean;
+    for (const QString &id : pinned) {
+        if (!id.isEmpty() && !clean.contains(id))
+            clean.append(id);
+    }
+    while (clean.size() > count)
+        clean.removeLast();
+    if (count != m_homeShortcutCount || clean != m_pinnedAppIds) {
+        m_homeShortcutCount = count;
+        m_pinnedAppIds = clean;
+        emit homeLayoutChanged();
+    }
+}
+
+void VixenSystem::reloadAddedHostApps()
+{
+    if (!m_settings)
+        return;
+    m_settings->sync();
+    QStringList clean;
+    const QStringList stored = m_settings->value(QStringLiteral("addedHostApps")).toStringList();
+    for (const QString &id : stored) {
+        if (!id.isEmpty() && !clean.contains(id))
+            clean.append(id);
+    }
+    if (clean != m_addedHostAppIds) {
+        m_addedHostAppIds = clean;
+        emit hostAppsChanged();
+    }
+}
+
+void VixenSystem::refreshHostApps()
+{
+    if (m_hostScanThread)
+        return;
+    m_hostScanThread = QThread::create([this]() {
+        const QHash<QString, VixenHostApp> scanned = scanHostApplications();
+        QVariantList list;
+        QStringList keys = scanned.keys();
+        keys.sort(Qt::CaseInsensitive);
+        for (const QString &id : keys) {
+            const VixenHostApp &app = scanned.value(id);
+            QVariantMap m;
+            m.insert(QStringLiteral("appId"), app.appId);
+            m.insert(QStringLiteral("desktopId"), app.desktopId);
+            m.insert(QStringLiteral("title"), app.title);
+            m.insert(QStringLiteral("description"), app.description);
+            m.insert(QStringLiteral("iconSource"), app.iconSource);
+            m.insert(QStringLiteral("mobile"), app.mobile);
+            m.insert(QStringLiteral("gtk"), app.gtk);
+            list.append(m);
+        }
+        QMetaObject::invokeMethod(this, [this, scanned, list]() {
+            QThread *thread = m_hostScanThread;
+            m_hostScanThread = nullptr;
+            m_hostApps = scanned;
+            m_hostAppsVariant = list;
+            m_hostAppsScanned = true;
+            emit hostAppsChanged();
+            if (thread) {
+                thread->wait(200);
+                thread->deleteLater();
+            }
+        }, Qt::QueuedConnection);
+    });
+    m_hostScanThread->start();
+}
+
+void VixenSystem::rescanHostApps()
+{
+    refreshHostApps();
+}
+
+QString VixenSystem::hostAppsJson()
+{
+    if (!m_hostAppsScanned)
+        refreshHostApps();
+    QJsonArray apps;
+    for (const QVariant &v : m_hostAppsVariant) {
+        const QVariantMap m = v.toMap();
+        QJsonObject o;
+        o.insert(QStringLiteral("appId"), m.value(QStringLiteral("appId")).toString());
+        o.insert(QStringLiteral("desktopId"), m.value(QStringLiteral("desktopId")).toString());
+        o.insert(QStringLiteral("title"), m.value(QStringLiteral("title")).toString());
+        o.insert(QStringLiteral("description"), m.value(QStringLiteral("description")).toString());
+        o.insert(QStringLiteral("iconSource"), m.value(QStringLiteral("iconSource")).toString());
+        o.insert(QStringLiteral("mobile"), m.value(QStringLiteral("mobile")).toBool());
+        o.insert(QStringLiteral("gtk"), m.value(QStringLiteral("gtk")).toBool());
+        o.insert(QStringLiteral("added"),
+                 m_addedHostAppIds.contains(m.value(QStringLiteral("appId")).toString()));
+        apps.append(o);
+    }
+    QJsonArray added;
+    for (const QString &id : m_addedHostAppIds)
+        added.append(id);
+    QJsonObject root;
+    root.insert(QStringLiteral("apps"), apps);
+    root.insert(QStringLiteral("added"), added);
+    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+bool VixenSystem::addHostApp(const QString &appId)
+{
+    if (!m_hostAppsScanned)
+        refreshHostApps();
+    if (!m_hostApps.contains(appId))
+        return false;
+    if (m_addedHostAppIds.contains(appId))
+        return true;
+    m_addedHostAppIds.append(appId);
+    if (m_settings) {
+        m_settings->sync();
+        m_settings->setValue(QStringLiteral("addedHostApps"), m_addedHostAppIds);
+        m_settings->sync();
+    }
+    emit hostAppsChanged();
+    return true;
+}
+
+bool VixenSystem::removeHostApp(const QString &appId)
+{
+    if (!m_hostAppsScanned)
+        refreshHostApps();
+    bool changed = m_addedHostAppIds.removeAll(appId) > 0;
+    bool pinnedChanged = false;
+    if (m_settings) {
+        m_settings->sync();
+        QStringList pinned = m_pinnedAppIds;
+        if (pinned.removeAll(appId) > 0) {
+            m_pinnedAppIds = pinned;
+            m_settings->setValue(QStringLiteral("pinnedApps"), pinned);
+            pinnedChanged = true;
+        }
+        if (changed) {
+            m_settings->setValue(QStringLiteral("addedHostApps"), m_addedHostAppIds);
+        }
+        m_settings->sync();
+    }
+    if (changed)
+        emit hostAppsChanged();
+    if (pinnedChanged)
+        emit homeLayoutChanged();
+    return changed || pinnedChanged;
+}
+
+bool VixenSystem::isAppPinned(const QString &appId) const
+{
+    return m_pinnedAppIds.contains(appId);
+}
+
+void VixenSystem::togglePinnedApp(const QString &appId)
+{
+    if (!m_settings || appId.isEmpty())
+        return;
+    m_settings->sync();
+    const int count = qBound(1, m_settings->value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+    QStringList pinned = m_pinnedAppIds;
+    const int existing = pinned.indexOf(appId);
+    if (existing >= 0) {
+        pinned.removeAt(existing);
+    } else {
+        // Never override an existing shortcut: when the list is full the
+        // shell shakes the target row and cancels the pin request.
+        if (pinned.size() >= count)
+            return;
+        pinned.append(appId);
+    }
+    m_settings->setValue(QStringLiteral("homeShortcutCount"), count);
+    m_settings->setValue(QStringLiteral("pinnedApps"), pinned);
+    m_settings->sync();
+    m_homeShortcutCount = count;
+    m_pinnedAppIds = pinned;
+    emit homeLayoutChanged();
+}
+
+void VixenSystem::setPinnedAppOrder(const QStringList &appIds)
+{
+    if (!m_settings)
+        return;
+    m_settings->sync();
+    const int count = qBound(1, m_settings->value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+    QStringList clean;
+    for (const QString &id : appIds) {
+        if (id.isEmpty() || clean.contains(id) || !m_pinnedAppIds.contains(id))
+            continue;
+        clean.append(id);
+        if (clean.size() >= count)
+            break;
+    }
+    if (clean == m_pinnedAppIds)
+        return;
+    m_settings->setValue(QStringLiteral("homeShortcutCount"), count);
+    m_settings->setValue(QStringLiteral("pinnedApps"), clean);
+    m_settings->sync();
+    m_homeShortcutCount = count;
+    m_pinnedAppIds = clean;
+    emit homeLayoutChanged();
 }
 
 void VixenSystem::setNowPlaying(bool visible, const QString &title, const QString &album)
@@ -1705,6 +2343,8 @@ bool VixenSystem::callAppControl(const QString &id, const QString &method, QVari
 {
     if (id.isEmpty())
         return false;
+    if (id.startsWith(QStringLiteral("host:")))
+        return false;
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return false;
@@ -1725,6 +2365,8 @@ void VixenSystem::sendAppControl(const QString &id, const QString &method)
 {
     if (id.isEmpty())
         return;
+    if (id.startsWith(QStringLiteral("host:")))
+        return;
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
@@ -1739,6 +2381,8 @@ void VixenSystem::sendAppControl(const QString &id, const QString &method)
 void VixenSystem::sendAppControlArg(const QString &id, const QString &method, const QVariant &arg)
 {
     if (id.isEmpty())
+        return;
+    if (id.startsWith(QStringLiteral("host:")))
         return;
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
@@ -1776,8 +2420,23 @@ bool VixenSystem::appRunning() const
  * with ShowUi() instead of spawning a second instance. Qt Wayland clients are
  * configured for GPU rendering through Mali/libhybris Wayland EGL.
  */
+bool VixenSystem::launchHostApp(const QString &appId)
+{
+    if (!m_hostAppsScanned)
+        refreshHostApps();
+    const auto it = m_hostApps.constFind(appId);
+    if (it == m_hostApps.constEnd())
+        return false;
+    return startAppProcess(appId, it->program, it->arguments, true);
+}
+
 bool VixenSystem::launchApp(const QString &id, const QString &commandLine)
 {
+    if (id.startsWith(QStringLiteral("host:"))) {
+        if (!m_hostAppsScanned)
+            refreshHostApps();
+        return launchHostApp(id);
+    }
     // Resume a backgrounded instance of this app (if it kept itself alive).
     if (m_backgroundApps.contains(id)) {
         QProcess *existing = m_backgroundApps.take(id);
@@ -1815,7 +2474,8 @@ bool VixenSystem::launchApp(const QString &id, const QString &commandLine)
  * Used by launchApp() and playMusicFolder() (which passes an explicit argv
  * without going through shell command-line splitting).
  */
-bool VixenSystem::startAppProcess(const QString &id, const QString &program, const QStringList &args)
+bool VixenSystem::startAppProcess(const QString &id, const QString &program,
+                                  const QStringList &args, bool hostApp)
 {
     if (m_appProcess)
         stopApp();
@@ -1849,6 +2509,34 @@ bool VixenSystem::startAppProcess(const QString &id, const QString &program, con
     }
     env.insert(QStringLiteral("QT_WAYLAND_DISABLE_WINDOWDECORATION"), QStringLiteral("1"));
     env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-vixen"));
+    if (hostApp) {
+        // External host applications are Wayland-only clients inside Vixen.
+        env.remove(QStringLiteral("DISPLAY"));
+        env.remove(QStringLiteral("WAYLAND_SOCKET"));
+        env.insert(QStringLiteral("GDK_BACKEND"), QStringLiteral("wayland"));
+        env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("wayland"));
+        env.insert(QStringLiteral("MOZ_ENABLE_WAYLAND"), QStringLiteral("1"));
+        env.insert(QStringLiteral("ELECTRON_OZONE_PLATFORM_HINT"), QStringLiteral("wayland"));
+        env.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland"));
+        env.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Vixen"));
+        // Report the handset form factor to KDE/Qt applications. Kirigami
+        // only treats Linux as mobile when QT_QUICK_CONTROLS_MOBILE is set,
+        // and Plasma/KDE apps also check PLASMA_PLATFORM. The 2x scale gives
+        // host clients the same phone-like logical width as the Vixen shell
+        // design (360dp) so adaptive apps choose their mobile layouts.
+        env.insert(QStringLiteral("QT_QUICK_CONTROLS_MOBILE"), QStringLiteral("true"));
+        env.insert(QStringLiteral("PLASMA_PLATFORM"), QStringLiteral("phone:handset"));
+        env.insert(QStringLiteral("QT_SCALE_FACTOR"), QStringLiteral("2.0"));
+        if (QFileInfo::exists(QStringLiteral("/usr/lib/qt6/qml/org/kde/breeze"))
+                && QFileInfo::exists(QStringLiteral("/usr/lib/qt6/plugins/kf6/kirigami/platform/org.kde.breeze.so"))) {
+            if (!env.contains(QStringLiteral("QT_QUICK_CONTROLS_STYLE")))
+                env.insert(QStringLiteral("QT_QUICK_CONTROLS_STYLE"), QStringLiteral("org.kde.breeze"));
+        }
+        // GTK4's default GL renderer is not compatible with the device's
+        // libhybris EGL stack; the cairo renderer works over Wayland shm.
+        if (!env.contains(QStringLiteral("GSK_RENDERER")))
+            env.insert(QStringLiteral("GSK_RENDERER"), QStringLiteral("cairo"));
+    }
     // Apps live in <data-dir>/apps/; pass the resolved prefix explicitly so
     // child binaries and the browser wrapper use the same asset/QML root even
     // when the shell was launched without VIXEN_DATA_DIR.

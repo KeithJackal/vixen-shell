@@ -131,7 +131,7 @@ stage_runtime() {
     cp -a "$ROOT/qml/shell.qml" "$SHARE/shell.qml"
     cp -a "$ROOT/qml/VixenMotion.js" "$ROOT/qml/VixenContextTransition.qml" \
         "$ROOT/qml/VixenViewport.qml" "$ROOT/qml/VixenOverlay.qml" \
-        "$ROOT/qml/VixenPopupCard.qml" "$SHARE/qml/"
+        "$ROOT/qml/VixenPopupCard.qml" "$ROOT/qml/VixenHeaderFilter.qml" "$SHARE/qml/"
     if [ -d "$ROOT/qml/QtQuick" ]; then
         cp -a "$ROOT/qml/QtQuick" "$SHARE/qml/"
     fi

@@ -46,6 +46,8 @@ class SettingsBackend : public QObject
     Q_PROPERTY(QString bluetoothAdapterName READ bluetoothAdapterName NOTIFY bluetoothDevicesChanged)
     Q_PROPERTY(int brightness READ brightness NOTIFY brightnessChanged)
     Q_PROPERTY(int idleTimeoutSeconds READ idleTimeoutSeconds NOTIFY idleTimeoutChanged)
+    Q_PROPERTY(int homeShortcutCount READ homeShortcutCount NOTIFY homeLayoutChanged)
+    Q_PROPERTY(QVariantList hostApps READ hostApps NOTIFY hostAppsChanged)
     Q_PROPERTY(int batteryPercent READ batteryPercent NOTIFY batteryChanged)
     Q_PROPERTY(QString batteryStatus READ batteryStatus NOTIFY batteryChanged)
     Q_PROPERTY(QString powerSource READ powerSource NOTIFY batteryChanged)
@@ -94,6 +96,8 @@ class SettingsBackend : public QObject
     Q_PROPERTY(bool debugBootLogs READ debugBootLogs NOTIFY debugChanged)
     Q_PROPERTY(bool debugUsbNetworkingDisabled READ debugUsbNetworkingDisabled NOTIFY debugChanged)
     Q_PROPERTY(bool debugDisableGpuAcceleration READ debugDisableGpuAcceleration NOTIFY debugChanged)
+    Q_PROPERTY(bool debugDummyApps READ debugDummyApps NOTIFY debugChanged)
+    Q_PROPERTY(bool debugDisableAppsScreen READ debugDisableAppsScreen NOTIFY debugChanged)
     Q_PROPERTY(QString aboutOsName READ aboutOsName CONSTANT)
     Q_PROPERTY(QString aboutOsVersion READ aboutOsVersion CONSTANT)
     Q_PROPERTY(QString aboutShellName READ aboutShellName CONSTANT)
@@ -126,6 +130,8 @@ public:
     QString bluetoothAdapterName() const { return m_bluetoothAdapterName; }
     int brightness() const { return m_brightness; }
     int idleTimeoutSeconds() const { return m_idleTimeoutSeconds; }
+    int homeShortcutCount() const { return m_homeShortcutCount; }
+    QVariantList hostApps() const { return m_hostApps; }
     int batteryPercent() const { return m_batteryPercent; }
     QString batteryStatus() const { return m_batteryStatus; }
     QString powerSource() const { return m_powerSource; }
@@ -174,6 +180,8 @@ public:
     bool debugBootLogs() const { return m_debugBootLogs; }
     bool debugUsbNetworkingDisabled() const { return m_debugUsbNetworkingDisabled; }
     bool debugDisableGpuAcceleration() const { return m_debugDisableGpuAcceleration; }
+    bool debugDummyApps() const { return m_debugDummyApps; }
+    bool debugDisableAppsScreen() const { return m_debugDisableAppsScreen; }
     QString aboutOsName() const { return m_aboutOsName; }
     QString aboutOsVersion() const { return m_aboutOsVersion; }
     QString aboutShellName() const { return m_aboutShellName; }
@@ -187,6 +195,13 @@ public:
 
     Q_INVOKABLE void setBrightness(int percent);
     Q_INVOKABLE void setIdleTimeout(int seconds);
+    Q_INVOKABLE void setHomeShortcutCount(int count);
+    Q_INVOKABLE void resetHomeLayout();
+    Q_INVOKABLE void showManageAppsPlaceholder();
+    Q_INVOKABLE void showInstallAppsPlaceholder();
+    Q_INVOKABLE void refreshHostApps();
+    Q_INVOKABLE void addHostApp(const QString &appId);
+    Q_INVOKABLE void removeHostApp(const QString &appId);
     Q_INVOKABLE void setWifiEnabled(bool enabled);
     Q_INVOKABLE void setBluetoothEnabled(bool enabled);
     Q_INVOKABLE void scanWifi();
@@ -216,6 +231,8 @@ public:
     Q_INVOKABLE void setDebugBootLogs(bool enabled);
     Q_INVOKABLE void setDebugUsbNetworkingDisabled(bool disabled);
     Q_INVOKABLE void setDebugDisableGpuAcceleration(bool enabled);
+    Q_INVOKABLE void setDebugDummyApps(bool enabled);
+    Q_INVOKABLE void setDebugDisableAppsScreen(bool enabled);
     Q_INVOKABLE void debugExitToXfce();
     Q_INVOKABLE void debugSoftReboot();
     Q_INVOKABLE void debugReboot();
@@ -234,6 +251,8 @@ signals:
     void bluetoothBusyChanged();
     void brightnessChanged();
     void idleTimeoutChanged();
+    void homeLayoutChanged();
+    void hostAppsChanged();
     void batteryChanged();
     void themeChanged();
     void wallpaperBrowserChanged();
@@ -250,6 +269,7 @@ private slots:
 
 private:
     bool callShell(const QString &method, const QVariantList &args, QString *error) const;
+    QVariant callShellData(const QString &method, const QVariantList &args, QString *error) const;
     bool runDebugCtl(const QStringList &args, QString *error);
     void refreshDebugState();
     void loadAboutInfo();
@@ -341,6 +361,10 @@ private:
     bool m_debugBootLogs = false;
     bool m_debugUsbNetworkingDisabled = false;
     bool m_debugDisableGpuAcceleration = false;
+    bool m_debugDummyApps = false;
+    bool m_debugDisableAppsScreen = false;
+    int m_homeShortcutCount = 6;
+    QVariantList m_hostApps;
     bool m_debugPageOpen = false;
     QDBusVirtualObject *m_appControl = nullptr;
     QString m_aboutOsName;
