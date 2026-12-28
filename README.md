@@ -93,22 +93,6 @@ New in 1.5:
   Wi-Fi and Bluetooth toggles; only the Background shade and Screen timeout
   choices keep card backgrounds.
 
-Included from 1.4.4:
-- Lockscreen status row under the date (left-aligned): Wi-Fi, Bluetooth and an
-  icon-only battery (disabled radios stay grey; the charging bolt slides/fades
-  in from the left). The bottom charge row shows only the percentage while
-  discharging and keeps `· Charging` while charging.
-- Quick Settings battery redesign: percentage is vertically centred against
-  the battery icon; when plugged in, the current connection mode (`USB` or
-  `AC`) appears underneath, right-aligned, with both lines animating their
-  recentering as connection state changes.
-- Global overlay scale+fade motion rule in `VixenMotion.js` shared through
-  `VixenOverlay.qml` / `VixenPopupCard.qml`: scale `0.92 → 1` + fade in over
-  170 ms `OutCubic`, scale `1 → 0.94` + fade out over 130 ms `InCubic`,
-  applied to the power menu, Files/Settings dialogs and overlays, and OSDs
-  (media/volume) instead of their old vertical slide.
-- Fixed USB/AC power-source detection in `VixenSystem::pollBattery()` (the
-  unqualified call resolved to the member getter instead of the sysfs detector).
 
 
 ## Screenshots
