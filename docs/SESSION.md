@@ -98,6 +98,14 @@ writes user QSettings:
   `usb normal` re-attaches the gadget, waits for `rndis0`, sets it UP and
   restores `172.16.42.1/16`; marker `/run/vixen-debug/usb-charging-disabled`
   tracks charging-disabled UI state. Disabling data drops USB SSH by design.
+- `restore-desktop`: Settings shows a two-step confirmation (second warning:
+  all Vixen settings, wallpapers, notes, logs, caches and residual files are
+  permanently deleted), then launches `/usr/local/sbin/vixen-uninstall --reboot`
+  detached (log `/var/log/vixen-uninstall.log`). The uninstaller removes
+  Vixen's boot/session integration and helper scripts/local.d hooks (including
+  legacy leftovers), restores the recorded default desktop tty1 profile(s)
+  and platform helper backups, removes all Vixen configs/caches/logs and
+  auto-installed packages, and reboots into the default desktop environment.
 - `xfce`: writes `/run/vixen-qt-session-stop`, starts a detached `setsid`
   launcher that waits for `/run/vixen-qt-session.lock` to disappear and then
   runs `/usr/local/sbin/start-xfce` (log `/var/log/vixen-xfce-launch.log`), and

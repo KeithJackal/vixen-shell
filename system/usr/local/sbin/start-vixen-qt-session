@@ -1,0 +1,344 @@
+#!/bin/sh
+# Qt Quick + Wayland mobile shell session for Vixen/YMP-A1 with daemon
+# supervision and automatic shell restart on unexpected exit.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+# The shell paints directly to /dev/fb0.  Unbind fbcon so kernel VT input
+# echo (hardware volume/media keys) and console output can never bleed over
+# the compositor; also stop the blinking cursor if fbcon is still bound.
+echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null || true
+echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/0}"
+export XDG_RUNTIME_DIR="$RUNTIME"
+mkdir -p "$RUNTIME"
+chmod 700 "$RUNTIME"
+
+LOCKDIR=/run/vixen-qt-session.lock
+STOP_MARKER=/run/vixen-qt-session-stop
+SAVED_BACKLIGHT=/run/vixen-qt-backlight-saved
+
+mkdir -p /run
+if [ -e "$STOP_MARKER" ]; then
+    echo "[session] stop marker present; not starting"
+    exit 0
+fi
+
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    oldpid=$(cat "$LOCKDIR/pid" 2>/dev/null)
+    if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null && [ "$oldpid" != "$$" ]; then
+        echo "[session] already running (pid $oldpid); exiting"
+        exit 1
+    fi
+    rm -rf "$LOCKDIR"
+    mkdir "$LOCKDIR" || exit 1
+fi
+echo "$$" > "$LOCKDIR/pid"
+
+echo "=== Vixen Qt session starting $(date -Iseconds) pid=$$ ==="
+
+set_backlight_raw() {
+    # Keep both MTK LED/backlight class nodes in sync; each has its own
+    # software cache and either can drive the shared hardware PWM.
+    raw="$1"
+    printf '%s\n' "$raw" > /sys/class/leds/lcd-backlight/brightness 2>/dev/null || true
+    printf '%s\n' "$raw" > /sys/class/backlight/lcd-backlight/brightness 2>/dev/null || true
+}
+
+sync_backlight_classes() {
+    cur=$(cat /sys/class/leds/lcd-backlight/brightness 2>/dev/null || echo "")
+    bl=$(cat /sys/class/backlight/lcd-backlight/brightness 2>/dev/null || echo "")
+    if [ -n "$cur" ] && [ "$cur" != "$bl" ]; then
+        printf '%s\n' "$cur" > /sys/class/backlight/lcd-backlight/brightness 2>/dev/null || true
+    fi
+}
+
+restore_backlight() {
+    # The shell blanks the display controller on screen-off; make sure a
+    # crash/restart or session teardown always resumes it before showing
+    # the splash or restoring the backlight.
+    printf '0\n' > /sys/class/graphics/fb0/blank 2>/dev/null || true
+    if [ -s "$SAVED_BACKLIGHT" ]; then
+        cur=$(cat /sys/class/leds/lcd-backlight/brightness 2>/dev/null || echo 1)
+        raw=$(cat "$SAVED_BACKLIGHT" 2>/dev/null)
+        case "$raw" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "$cur" = "0" ]; then
+                    set_backlight_raw "$raw"
+                else
+                    sync_backlight_classes
+                fi
+                ;;
+        esac
+        rm -f "$SAVED_BACKLIGHT"
+    fi
+}
+
+boot_logs_enabled() {
+    grep -Eq '^[[:space:]]*bootLogs[[:space:]]*=[[:space:]]*true' /root/.config/Vixen/vixen-shell.conf 2>/dev/null
+}
+
+show_boot_splash_raw() {
+    # Paint the static logo directly into both fb pages (same image as the
+    # shell QML splash) so cold boots and soft reboots have no black gap.
+    if [ -x /opt/vixen-qt/boot/update-splash-links.sh ]; then
+        /opt/vixen-qt/boot/update-splash-links.sh 2>/dev/null || true
+    fi
+    [ -f /opt/vixen-qt/boot/boot-splash.raw ] || return 0
+    cur=$(cat /sys/class/leds/lcd-backlight/brightness 2>/dev/null || echo 1)
+    if [ "$cur" = "0" ]; then
+        set_backlight_raw 128
+    else
+        sync_backlight_classes
+    fi
+    echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null || true
+    cat /opt/vixen-qt/boot/boot-splash.raw > /dev/fb0 2>/dev/null || true
+}
+
+SUP_PID=""
+SHELL_PID=""
+STOPPING=0
+CLEANED=0
+
+cleanup() {
+    [ "$CLEANED" -eq 1 ] && return
+    CLEANED=1
+    STOPPING=1
+    echo "[session] shutting down $(date -Iseconds)"
+    if [ -n "$SHELL_PID" ] && kill -0 "$SHELL_PID" 2>/dev/null; then
+        kill "$SHELL_PID" 2>/dev/null || true
+    fi
+    if [ -n "$SUP_PID" ] && kill -0 "$SUP_PID" 2>/dev/null; then
+        kill -TERM "$SUP_PID" 2>/dev/null || true
+        i=0
+        while kill -0 "$SUP_PID" 2>/dev/null && [ "$i" -lt 40 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        kill -9 "$SUP_PID" 2>/dev/null || true
+    fi
+    for n in pipewire wireplumber pipewire-pulse; do
+        pkill -x "$n" 2>/dev/null || true
+    done
+    pkill -f '/usr/local/bin/headphone-daemon' 2>/dev/null || true
+    pkill -x vixen-music 2>/dev/null || true
+    pkill -x vixen-terminal 2>/dev/null || true
+    pkill -x vixen-settings 2>/dev/null || true
+    pkill -x vixen-files 2>/dev/null || true
+    pkill -f "[n]ura-browser[.]py" 2>/dev/null || true
+    pkill -f '/usr/lib/qt6/bin/qml /opt/vixen-qt/apps/' 2>/dev/null || true
+    restore_backlight
+    rm -f "$RUNTIME/wayland-vixen" "$RUNTIME/wayland-vixen.lock"
+    rm -rf "$LOCKDIR"
+}
+
+on_signal() {
+    STOPPING=1
+    if [ -n "$SHELL_PID" ]; then
+        kill "$SHELL_PID" 2>/dev/null || true
+    fi
+    if [ -n "$SUP_PID" ]; then
+        kill -TERM "$SUP_PID" 2>/dev/null || true
+    fi
+}
+
+trap on_signal TERM INT HUP
+trap cleanup EXIT
+
+restore_backlight
+rm -f "$RUNTIME/wayland-vixen" "$RUNTIME/wayland-vixen.lock"
+pkill -x vixen-music 2>/dev/null || true
+pkill -x vixen-terminal 2>/dev/null || true
+pkill -x vixen-settings 2>/dev/null || true
+pkill -x vixen-files 2>/dev/null || true
+pkill -f "[n]ura-browser[.]py" 2>/dev/null || true
+pkill -f '/usr/lib/qt6/bin/qml /opt/vixen-qt/apps/' 2>/dev/null || true
+
+# Reap session daemons/sockets left behind by an unclean shutdown.
+for n in pipewire wireplumber pipewire-pulse; do
+    pkill -x "$n" 2>/dev/null || true
+done
+pkill -f '/usr/local/bin/headphone-daemon' 2>/dev/null || true
+sleep 0.3
+rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pulse/native"
+
+if command -v amixer >/dev/null 2>&1; then
+    # Speaker output path (stock mixer_paths speaker_output).
+    amixer -c 0 cset numid=55 0 >/dev/null 2>&1
+    amixer -c 0 cset numid=56 4 >/dev/null 2>&1
+    amixer -c 0 cset numid=4 1  >/dev/null 2>&1
+
+    # Built-in microphone path (stock mixer_paths builtin_Mic_Mic1).
+    amixer -c 0 cset numid=28 0 >/dev/null 2>&1
+    amixer -c 0 cset numid=15 1 >/dev/null 2>&1
+    amixer -c 0 cset numid=16 1 >/dev/null 2>&1
+    amixer -c 0 cset numid=19 1 >/dev/null 2>&1
+    amixer -c 0 cset numid=38 1 >/dev/null 2>&1
+fi
+
+# Supervise session audio daemons; also restart the supervisor itself if it
+# ever exits while the session is still active.
+(
+    trap 'if [ -n "$SUPERVISOR_CHILD" ]; then kill -TERM "$SUPERVISOR_CHILD" 2>/dev/null || true; fi; exit 0' TERM INT HUP
+    SUPERVISOR_CHILD=""
+    while [ ! -e "$STOP_MARKER" ] && [ "$STOPPING" -eq 0 ]; do
+        /usr/local/sbin/vixen-session-supervisor &
+        SUPERVISOR_CHILD=$!
+        wait "$SUPERVISOR_CHILD"
+        SUP_RC=$?
+        SUPERVISOR_CHILD=""
+        if [ "$STOPPING" -eq 1 ] || [ -e "$STOP_MARKER" ]; then
+            break
+        fi
+        echo "[session] daemon supervisor exited rc=$SUP_RC; cleaning up and restarting in 1s"
+        for n in pipewire wireplumber pipewire-pulse; do
+            pkill -x "$n" 2>/dev/null || true
+        done
+        pkill -f '/usr/local/bin/headphone-daemon' 2>/dev/null || true
+        sleep 0.3
+        rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pulse/native"
+        sleep 1 &
+        wait $! 2>/dev/null || true
+    done
+) &
+SUP_PID=$!
+i=0
+while [ ! -S "$RUNTIME/pipewire-0" ] && [ "$i" -lt 200 ]; do
+    kill -0 "$SUP_PID" 2>/dev/null || break
+    sleep 0.1
+    i=$((i + 1))
+done
+if [ -S "$RUNTIME/pipewire-0" ]; then
+    echo "[session] pipewire socket ready"
+else
+    echo "[session] warning: pipewire socket not ready; continuing"
+fi
+
+# Mali/libhybris EGL/GLES on fbdev + Qt Quick Wayland compositor shell.
+export LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib
+export HYBRIS_LINKER_DIR=/opt/mali/lib/libhybris/linker
+export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/vendor/lib64:/vendor/lib64/egl:/system/lib64/egl:/odm/lib64
+export HYBRIS_ANDROID_SDK_VERSION=30
+export HYBRIS_EGLPLATFORM=fbdev
+export QT_QPA_PLATFORM=eglfs
+export QT_QPA_EGLFS_FB=/dev/fb0
+export QT_QPA_EGLFS_INTEGRATION=none
+export QT_QPA_EGLFS_FORCE888=1
+export QT_WAYLAND_SERVER_BUFFER_INTEGRATION=shm-emulation-server
+export QT_IM_MODULE=qtvirtualkeyboard
+
+# Runtime responsiveness/power tuning (no boot/kernel image changes):
+# - Force the MTK HICA cluster policy to L_ONLY (4x big cores) and wait for
+#   the cluster switch, then disable HPS hotplug and keep the four big cores
+#   online. The small/LITTLE cluster (CPUs 0-3) stays offline.
+# - Leave cpufreq dynamic with the interactive governor (286-1508 MHz policy
+#   range; PPM's L_ONLY state enforces an 871 MHz floor while idle). Retune
+#   target_loads from stock 90 to 30 so UI scrolling ramps to 1.5 GHz and
+#   holds there smoothly instead of oscillating between 871 MHz and 1.5 GHz
+#   (which caused periodic dropped frames); idle still scales back to
+#   871 MHz. hispeed_freq is pinned to the big-core max explicitly.
+# - Retune the DSI MIPI PLL from stock 210 (~58.1 Hz scanout) to 217
+#   (~60.1 Hz) via the mtkfb debugfs hook. This mutates the live LCM params,
+#   so it persists across display sleep/wake and is only needed after boot.
+if [ -w /proc/ppm/policy/hica_power_state ]; then
+    echo 1 > /proc/ppm/policy/hica_power_state 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 40 ]; do
+        if [ "$(cat /sys/devices/system/cpu/cpu4/online 2>/dev/null)" = "1" ] && \
+           [ "$(cat /sys/devices/system/cpu/cpu0/online 2>/dev/null)" = "0" ]; then
+            break
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+fi
+if [ -w /proc/hps/enabled ]; then
+    echo 0 > /proc/hps/enabled 2>/dev/null || true
+fi
+for c in 4 5 6 7; do
+    if [ -e "/sys/devices/system/cpu/cpu$c/online" ] && \
+       [ "$(cat "/sys/devices/system/cpu/cpu$c/online" 2>/dev/null)" = "0" ]; then
+        echo 1 > "/sys/devices/system/cpu/cpu$c/online" 2>/dev/null || true
+    fi
+done
+for c in 4 5 6 7; do
+    maxf=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq" 2>/dev/null)
+    minf=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_min_freq" 2>/dev/null)
+    if [ -n "$maxf" ] && [ -n "$minf" ]; then
+        echo "$maxf" > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq" 2>/dev/null || true
+        echo "$minf" > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_min_freq" 2>/dev/null || true
+        echo interactive > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_governor" 2>/dev/null || true
+    fi
+done
+INT_GOV=/sys/devices/system/cpu/cpufreq/interactive
+if [ -w "$INT_GOV/target_loads" ]; then
+    echo 30 > "$INT_GOV/target_loads" 2>/dev/null || true
+fi
+bigmax=$(cat /sys/devices/system/cpu/cpu4/cpufreq/cpuinfo_max_freq 2>/dev/null)
+if [ -n "$bigmax" ] && [ -w "$INT_GOV/hispeed_freq" ]; then
+    echo "$bigmax" > "$INT_GOV/hispeed_freq" 2>/dev/null || true
+fi
+MIPI_MARKER=/run/vixen-mipi-clk-217
+if [ ! -e "$MIPI_MARKER" ] && [ -w /sys/kernel/debug/mtkfb ]; then
+    echo "clk_change:217" > /sys/kernel/debug/mtkfb 2>/dev/null || true
+    touch "$MIPI_MARKER" 2>/dev/null || true
+    echo "[session] applied MIPI PLL retune 217 (~60 Hz scanout)"
+fi
+
+CONSECUTIVE=0
+while [ "$STOPPING" -eq 0 ]; do
+    if [ -e "$STOP_MARKER" ]; then
+        echo "[session] stop marker present; ending shell loop"
+        break
+    fi
+    restore_backlight
+    if ! boot_logs_enabled; then
+        show_boot_splash_raw
+    fi
+    rm -f "$RUNTIME/wayland-vixen" "$RUNTIME/wayland-vixen.lock"
+    START_EPOCH=$(date +%s)
+    echo "[session] starting vixen-shell $(date -Iseconds)"
+    nice -n -5 /opt/vixen-qt/vixen-shell &
+    SHELL_PID=$!
+    wait "$SHELL_PID"
+    RC=$?
+    SHELL_PID=""
+    END_EPOCH=$(date +%s)
+    ELAPSED=$((END_EPOCH - START_EPOCH))
+    if [ "$STOPPING" -eq 1 ]; then
+        break
+    fi
+    echo "[session] vixen-shell exited rc=$RC after ${ELAPSED}s $(date -Iseconds)"
+    restore_backlight
+    pkill -x vixen-music 2>/dev/null || true
+    pkill -x vixen-terminal 2>/dev/null || true
+    pkill -x vixen-settings 2>/dev/null || true
+    pkill -x vixen-files 2>/dev/null || true
+    pkill -f "[n]ura-browser[.]py" 2>/dev/null || true
+    pkill -f '/usr/lib/qt6/bin/qml /opt/vixen-qt/apps/' 2>/dev/null || true
+    if ! boot_logs_enabled; then
+        show_boot_splash_raw
+    fi
+    if [ -e "$STOP_MARKER" ]; then
+        break
+    fi
+    if [ "$ELAPSED" -lt 15 ]; then
+        CONSECUTIVE=$((CONSECUTIVE + 1))
+    else
+        CONSECUTIVE=0
+    fi
+    DELAY=1
+    i=0
+    while [ "$i" -lt "$CONSECUTIVE" ] && [ "$DELAY" -lt 8 ]; do
+        DELAY=$((DELAY * 2))
+        i=$((i + 1))
+    done
+    [ "$DELAY" -gt 8 ] && DELAY=8
+    echo "[session] restarting vixen-shell in ${DELAY}s"
+    sleep "$DELAY" &
+    WAIT_PID=$!
+    wait "$WAIT_PID" 2>/dev/null || true
+done
+
+echo "=== Vixen Qt session finishing $(date -Iseconds) ==="
+exit 0

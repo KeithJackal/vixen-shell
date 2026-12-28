@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Vixen MT6755 Bluetooth bridge daemon.
+
+Opens /dev/stpbt (H4 stream over the integrated CONNSYS BT channel), creates
+a virtual BR/EDR HCI controller through /dev/vhci, bridges HCI packets
+between the kernel Bluetooth stack and the MTK firmware, and follows the
+hci0 rfkill switch so the Settings and Quick Settings toggles power the
+controller up/down.
+"""
+import errno
+import fcntl
+import glob
+import os
+import select
+import socket
+import sys
+import threading
+import time
+
+STPBT = "/dev/stpbt"
+VHCI = "/dev/vhci"
+HCI_DEV = "/sys/class/bluetooth/hci0"
+SHELL_CONF = "/root/.config/Vixen/vixen-shell.conf"
+
+AF_BLUETOOTH = 31
+BTPROTO_HCI = 1
+HCI_DEV_UP = 0x400448c9
+HCI_DEV_DOWN = 0x400448ca
+
+HCI_COMMAND_PKT = 0x01
+HCI_ACLDATA_PKT = 0x02
+HCI_SCODATA_PKT = 0x03
+HCI_EVENT_PKT = 0x04
+HCI_VENDOR_PKT = 0xff
+
+
+def log(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+def wait_path(path, timeout=None):
+    start = time.monotonic()
+    while not os.path.exists(path):
+        if timeout is not None and time.monotonic() - start > timeout:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def hci_ioctl(cmd, dev=0):
+    sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+    try:
+        return fcntl.ioctl(sock.fileno(), cmd, dev)
+    finally:
+        sock.close()
+
+
+def read_sys(path):
+    try:
+        with open(path, "r") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def saved_wifi_pref():
+    """Return persisted wifiEnabled preference (True/False) or None if unset."""
+    try:
+        in_general = False
+        with open(SHELL_CONF, "r") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith(("#", ";")):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    in_general = line[1:-1].strip().lower() == "general"
+                    continue
+                if in_general and "=" in line:
+                    key, value = line.split("=", 1)
+                    if key.strip().lower() == "wifienabled":
+                        return value.strip().lower() in ("true", "1", "yes", "on")
+    except OSError:
+        pass
+    return None
+
+
+def find_bt_rfkill():
+    for base in sorted(glob.glob("/sys/class/rfkill/rfkill*")):
+        if read_sys(base + "/type").lower() == "bluetooth":
+            return base
+    return None
+
+
+def watch_rfkill(stop):
+    up = False
+    last_state = None
+    while not stop.is_set():
+        rfk = find_bt_rfkill()
+        soft = hard = None
+        if rfk:
+            soft = read_sys(rfk + "/soft")
+            hard = read_sys(rfk + "/hard")
+        hci_present = os.path.isdir(HCI_DEV)
+        state = (rfk, soft, hard, hci_present, up)
+        if (soft, hard, hci_present) != last_state:
+            log("rfkill=%s soft=%s hard=%s hci0=%s" % (rfk, soft, hard, hci_present))
+            last_state = (soft, hard, hci_present)
+        if rfk and hci_present and soft == "0" and hard == "0":
+            if not up:
+                try:
+                    hci_ioctl(HCI_DEV_UP, 0)
+                    up = True
+                    log("hci0 powered up")
+                except OSError as exc:
+                    if exc.errno == errno.EALREADY:
+                        up = True
+                        log("hci0 already up")
+                    elif exc.errno in (errno.ENODEV, errno.ERFKILL, errno.EBUSY):
+                        pass
+                    else:
+                        log("HCIDEVUP failed: %s" % exc)
+        elif soft == "1" or hard == "1" or not hci_present:
+            up = False
+        time.sleep(0.2)
+
+
+def log_packet(direction, pkt):
+    if not pkt:
+        return
+    ptype = pkt[0]
+    if ptype == HCI_COMMAND_PKT and len(pkt) >= 4:
+        opcode = pkt[1] | (pkt[2] << 8)
+        log("%s HCI cmd 0x%04x plen=%d" % (direction, opcode, pkt[3]))
+    elif ptype == HCI_EVENT_PKT and len(pkt) >= 3:
+        log("%s HCI evt 0x%02x plen=%d" % (direction, pkt[1], pkt[2]))
+    elif ptype == HCI_ACLDATA_PKT and len(pkt) >= 5:
+        dlen = pkt[3] | (pkt[4] << 8)
+        log("%s HCI ACL len=%d" % (direction, dlen))
+    elif ptype == HCI_SCODATA_PKT and len(pkt) >= 4:
+        dlen = pkt[3]
+        log("%s HCI SCO len=%d" % (direction, dlen))
+    else:
+        log("%s HCI pkt type=0x%02x len=%d" % (direction, ptype, len(pkt)))
+
+
+def h4_packet_len(buf):
+    if not buf:
+        return None
+    ptype = buf[0]
+    if ptype == HCI_COMMAND_PKT:
+        if len(buf) < 4:
+            return None
+        return 1 + 3 + buf[3]
+    if ptype == HCI_ACLDATA_PKT:
+        if len(buf) < 5:
+            return None
+        return 1 + 4 + (buf[3] | (buf[4] << 8))
+    if ptype == HCI_SCODATA_PKT:
+        if len(buf) < 4:
+            return None
+        return 1 + 3 + buf[3]
+    if ptype == HCI_EVENT_PKT:
+        if len(buf) < 3:
+            return None
+        return 1 + 2 + buf[2]
+    return -1
+
+
+def main():
+    log("vixen-bt-daemon starting")
+    if not wait_path(STPBT):
+        log("missing %s" % STPBT)
+        return 1
+    if not wait_path(VHCI):
+        log("missing %s" % VHCI)
+        return 1
+    # When WiFi is also enabled, let its power-up settle before starting BT.
+    if saved_wifi_pref() is not False:
+        wait_path("/sys/class/net/wlan0", 20.0)
+    else:
+        time.sleep(0.3)
+    log("opening %s (WMT BT power on)" % STPBT)
+    stp_fd = os.open(STPBT, os.O_RDWR)
+    log("%s opened" % STPBT)
+    vhci_fd = os.open(VHCI, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        n = os.write(vhci_fd, bytes((HCI_VENDOR_PKT, 0x00)))
+        log("created virtual BR/EDR HCI device (write=%d)" % n)
+    except OSError as exc:
+        log("failed to create vhci device: %s" % exc)
+        os.close(vhci_fd)
+        os.close(stp_fd)
+        return 1
+    stop = threading.Event()
+    watcher = threading.Thread(target=watch_rfkill, args=(stop,), daemon=True)
+    watcher.start()
+    pending_to_stp = bytearray()
+    rxbuf = bytearray()
+    last_status = time.monotonic()
+    try:
+        while True:
+            try:
+                rlist, wlist, _ = select.select([stp_fd, vhci_fd], [], [], 0.05 if pending_to_stp else 0.5)
+            except InterruptedError:
+                continue
+            if pending_to_stp:
+                try:
+                    n = os.write(stp_fd, bytes(pending_to_stp))
+                    if n > 0:
+                        del pending_to_stp[:n]
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOSPC, errno.EAGAIN, errno.EINTR):
+                        log("write stpbt pending failed: %s" % exc)
+            if vhci_fd in rlist:
+                try:
+                    data = os.read(vhci_fd, 4096)
+                except OSError as exc:
+                    if exc.errno not in (errno.EAGAIN, errno.EINTR):
+                        log("read vhci failed: %s" % exc)
+                    data = b""
+                if data:
+                    if data[0] == HCI_VENDOR_PKT:
+                        log("vhci created device response: %s" % data.hex())
+                    else:
+                        log_packet("host->chip", data)
+                        pending_to_stp.extend(data)
+                        try:
+                            n = os.write(stp_fd, bytes(pending_to_stp))
+                            if n > 0:
+                                del pending_to_stp[:n]
+                        except OSError as exc:
+                            if exc.errno not in (errno.ENOSPC, errno.EAGAIN, errno.EINTR):
+                                log("write stpbt failed: %s" % exc)
+            if stp_fd in rlist:
+                try:
+                    data = os.read(stp_fd, 2048)
+                except OSError as exc:
+                    if exc.errno in (errno.EINTR, errno.EAGAIN):
+                        data = b""
+                    else:
+                        log("read stpbt failed: %s" % exc)
+                        time.sleep(0.2)
+                        data = b""
+                if data:
+                    rxbuf.extend(data)
+                    while rxbuf:
+                        plen = h4_packet_len(rxbuf)
+                        if plen is None:
+                            break
+                        if plen < 0:
+                            log("dropping invalid H4 byte 0x%02x" % rxbuf[0])
+                            del rxbuf[0]
+                            continue
+                        if len(rxbuf) < plen:
+                            break
+                        pkt = bytes(rxbuf[:plen])
+                        del rxbuf[:plen]
+                        log_packet("chip->host", pkt)
+                        try:
+                            os.write(vhci_fd, pkt)
+                        except OSError as exc:
+                            if exc.errno not in (errno.EAGAIN, errno.EINTR):
+                                log("write vhci failed: %s" % exc)
+            if time.monotonic() - last_status > 60.0:
+                log("status: hci0=%s pending=%d rxbuf=%d" %
+                    (os.path.isdir(HCI_DEV), len(pending_to_stp), len(rxbuf)))
+                last_status = time.monotonic()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        os.close(vhci_fd)
+        os.close(stp_fd)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

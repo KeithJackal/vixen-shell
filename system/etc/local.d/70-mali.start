@@ -1,0 +1,23 @@
+#!/bin/sh
+# Mount the stock Android system/vendor partitions read-only for the
+# libhybris + Mali-T86x userspace stack.  The system partition is
+# system-as-root: its real /system tree lives under system/ on the partition,
+# so mount it at /mnt/stock-system and bind only that subtree onto /system.
+# /apex/com.android.runtime symlinks and /usr/local/lib/libhybris live on the
+# persistent root filesystem.
+mkdir -p /mnt/stock-system /system /vendor /linkerconfig
+
+if [ -b /dev/mmcblk0p28 ]; then
+    if ! grep -q " /mnt/stock-system " /proc/mounts; then
+        mount -o ro /dev/mmcblk0p28 /mnt/stock-system 2>/dev/null || true
+    fi
+    if ! grep -q " /system " /proc/mounts && [ -d /mnt/stock-system/system ]; then
+        mount --bind /mnt/stock-system/system /system 2>/dev/null || true
+        mount -o remount,ro,bind /system 2>/dev/null || true
+    fi
+fi
+
+if [ -b /dev/mmcblk0p27 ] && ! grep -q " /vendor " /proc/mounts; then
+    mount -o ro /dev/mmcblk0p27 /vendor 2>/dev/null || true
+fi
+exit 0

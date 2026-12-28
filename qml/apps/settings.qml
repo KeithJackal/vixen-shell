@@ -62,6 +62,7 @@ Window {
     property color textMutedColor: Settings.textMutedColor
     property color textFaintColor: Settings.textFaintColor
     property color knobColor: Settings.knobColor
+    readonly property color dividerColor: root.isLight ? "#6f6a66" : "#5c5558"
     Behavior on accentColor { ColorAnimation { duration: 280; easing.type: Easing.InOutCubic } }
     Behavior on backgroundColor { ColorAnimation { duration: 280; easing.type: Easing.InOutCubic } }
     Behavior on surfaceColor { ColorAnimation { duration: 280; easing.type: Easing.InOutCubic } }
@@ -205,6 +206,10 @@ Window {
     function debugConfirmTitle() {
         if (debugConfirmAction === "xfce")
             return "Exit to XFCE desktop"
+        if (debugConfirmAction === "restore")
+            return "Restore default desktop"
+        if (debugConfirmAction === "restore-final")
+            return "Delete all Vixen data?"
         if (debugConfirmAction === "softreboot")
             return "Soft reboot shell"
         return "Reboot device"
@@ -213,6 +218,10 @@ Window {
     function debugConfirmText() {
         if (debugConfirmAction === "xfce")
             return "Stop the custom Vixen shell and launch the XFCE desktop. Reboot the device to return to the stock Vixen shell."
+        if (debugConfirmAction === "restore")
+            return "Remove Vixen boot integration and restore the default desktop startup? The device will reboot into the default desktop."
+        if (debugConfirmAction === "restore-final")
+            return "Final warning: this will also permanently delete ALL Vixen settings, wallpapers, notes, logs, caches and residual files. This cannot be undone."
         if (debugConfirmAction === "softreboot")
             return "Restart the Vixen shell session and replay the boot animation without rebooting the operating system?"
         return "Restart the device now? Debug test toggles will be reset."
@@ -221,6 +230,10 @@ Window {
     function debugConfirmButton() {
         if (debugConfirmAction === "xfce")
             return "Exit"
+        if (debugConfirmAction === "restore")
+            return "Continue"
+        if (debugConfirmAction === "restore-final")
+            return "Delete & Restore"
         if (debugConfirmAction === "softreboot")
             return "Restart"
         return "Reboot"
@@ -370,24 +383,25 @@ Window {
         signal clicked()
         width: 120
         height: 52
-        radius: 4
-        color: primary ? root.accentColor : root.surfaceLowColor
-        border.color: primary ? root.accentColor : root.borderColor
-        border.width: 1
+        radius: 0
+        color: "transparent"
+        border.width: 0
         opacity: btn.enabled ? 1.0 : 0.45
-        Behavior on color { ColorAnimation { duration: 120 } }
 
         Text {
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 12)
             text: btn.text
-            color: btn.primary ? "#ffffff" : root.textPrimaryColor
+            color: btn.primary ? root.accentColor : root.textPrimaryColor
             font.pixelSize: 18
             font.bold: btn.primary
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
+            opacity: buttonMouse.pressed ? 0.65 : 1.0
+            Behavior on opacity { NumberAnimation { duration: 90 } }
         }
         MouseArea {
+            id: buttonMouse
             anchors.fill: parent
             enabled: btn.enabled
             onClicked: btn.clicked()
@@ -428,7 +442,9 @@ Window {
                 noticeTimer.restart()
         }
         function onDebugPageBackRequested() {
-            if (root.debugConfirmAction !== "")
+            if (root.debugConfirmAction === "restore-final")
+                root.debugConfirmAction = "restore"
+            else if (root.debugConfirmAction !== "")
                 root.debugConfirmAction = ""
             else
                 root.closeDebugPage()
@@ -657,6 +673,7 @@ Window {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 128
                                     height: 52
+                                    primary: true
                                     text: Settings.wifiScanning ? "Scanning…" : "Scan"
                                     enabled: !Settings.wifiBusy && !Settings.wifiScanning
                                     onClicked: Settings.scanWifi()
@@ -666,21 +683,26 @@ Window {
                             Column {
                                 id: wifiNetworkList
                                 width: parent.width
-                                spacing: 10
+                                spacing: 0
                                 visible: Settings.wifiNetworks.length > 0
 
                                 Repeater {
                                     model: Settings.wifiNetworks
                                     delegate: Rectangle {
                                         width: wifiNetworkList.width
-                                        height: 92
-                                        radius: 4
-                                        color: modelData.connected ? root.surfaceSelectedColor
-                                                                   : root.surfaceLowColor
-                                        border.color: modelData.connected ? root.accentColor
-                                                                          : root.borderColor
-                                        border.width: modelData.connected ? 2 : 1
-                                        Behavior on color { ColorAnimation { duration: 140 } }
+                                        height: 96
+                                        radius: 0
+                                        color: "transparent"
+                                        border.width: 0
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 1
+                                            color: root.dividerColor
+                                            visible: index < Settings.wifiNetworks.length - 1
+                                        }
 
                                         MouseArea {
                                             anchors.fill: parent
@@ -783,8 +805,9 @@ Window {
 
                         Rectangle {
                             width: parent.width
-                            height: 1
-                            color: root.borderColor
+                            height: 2
+                            radius: 1
+                            color: root.accentColor
                         }
 
                         Item {
@@ -867,6 +890,7 @@ Window {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 120
                                     height: 52
+                                    primary: true
                                     text: Settings.bluetoothScanning ? "Stop" : "Scan"
                                     enabled: !Settings.bluetoothBusy
                                     onClicked: {
@@ -881,21 +905,26 @@ Window {
                             Column {
                                 id: bluetoothDeviceList
                                 width: parent.width
-                                spacing: 10
+                                spacing: 0
                                 visible: Settings.bluetoothDevices.length > 0
 
                                 Repeater {
                                     model: Settings.bluetoothDevices
                                     delegate: Rectangle {
                                         width: bluetoothDeviceList.width
-                                        height: 96
-                                        radius: 4
-                                        color: modelData.connected ? root.surfaceSelectedColor
-                                                                   : root.surfaceLowColor
-                                        border.color: modelData.connected ? root.accentColor
-                                                                          : root.borderColor
-                                        border.width: modelData.connected ? 2 : 1
-                                        Behavior on color { ColorAnimation { duration: 140 } }
+                                        height: 100
+                                        radius: 0
+                                        color: "transparent"
+                                        border.width: 0
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 1
+                                            color: root.dividerColor
+                                            visible: index < Settings.bluetoothDevices.length - 1
+                                        }
 
                                         MouseArea {
                                             anchors.fill: parent
@@ -1177,6 +1206,110 @@ Window {
                                         onClicked: Settings.setIdleTimeout(seconds)
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // ----------------------------------------------------------
+                // Status bar
+                // ----------------------------------------------------------
+                Column {
+                    width: parent.width
+                    spacing: 14
+
+                    Text {
+                        width: parent.width
+                        text: "Status bar"
+                        color: root.textPrimaryColor
+                        font.pixelSize: 30
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        radius: 1
+                        color: root.accentColor
+                    }
+
+                    Column {
+                        id: statusBarInner
+                        width: parent.width
+                        spacing: 0
+
+                        Item {
+                            width: parent.width
+                            height: 104
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.right: statusBarBatterySwitch.left
+                                anchors.rightMargin: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 5
+
+                                Text {
+                                    width: parent.width
+                                    text: "Show battery percentage"
+                                    color: root.textPrimaryColor
+                                    font.pixelSize: 23
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: "Show the battery level number inside the status bar battery icon"
+                                    color: root.textMutedColor
+                                    font.pixelSize: 17
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            ToggleSwitch {
+                                id: statusBarBatterySwitch
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: Settings.statusBarBatteryPercentage
+                                onToggled: Settings.setStatusBarBatteryPercentage(!Settings.statusBarBatteryPercentage)
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: root.dividerColor
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 104
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.right: statusBarVolumeSwitch.left
+                                anchors.rightMargin: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 5
+
+                                Text {
+                                    width: parent.width
+                                    text: "Show volume indicator"
+                                    color: root.textPrimaryColor
+                                    font.pixelSize: 23
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: "Show the volume icon and level in the status bar"
+                                    color: root.textMutedColor
+                                    font.pixelSize: 17
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            ToggleSwitch {
+                                id: statusBarVolumeSwitch
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: Settings.statusBarVolumeIndicator
+                                onToggled: Settings.setStatusBarVolumeIndicator(!Settings.statusBarVolumeIndicator)
                             }
                         }
                     }
@@ -1874,17 +2007,15 @@ Window {
                         Rectangle {
                             width: parent.width
                             height: 78
-                            radius: 4
-                            color: manageAppsMouse.pressed ? root.surfaceSelectedColor : root.surfaceLowColor
-                            border.color: root.borderColor
-                            border.width: 1
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            radius: 0
+                            color: "transparent"
+                            border.width: 0
+                            opacity: manageAppsMouse.pressed ? 0.65 : 1.0
+                            Behavior on opacity { NumberAnimation { duration: 90 } }
 
                             Column {
                                 anchors.left: parent.left
-                                anchors.leftMargin: 20
                                 anchors.right: manageAppsChevron.left
-                                anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 4
 
@@ -1906,7 +2037,6 @@ Window {
                             Image {
                                 id: manageAppsChevron
                                 anchors.right: parent.right
-                                anchors.rightMargin: 20
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 16
                                 height: 28
@@ -1923,11 +2053,23 @@ Window {
                             }
                         }
 
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: root.dividerColor
+                        }
+
                         SmallButton {
                             width: parent.width
                             height: 60
                             text: "Install apps"
                             onClicked: root.openHostAppsPicker()
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: root.dividerColor
                         }
 
                         SmallButton {
@@ -1971,7 +2113,7 @@ Window {
                         }
                         InfoCell {
                             width: parent.width
-                            label: "Custom shell"
+                            label: "Interface"
                             value: Settings.aboutShellName + " " + Settings.aboutShellVersion
                         }
                         InfoCell {
@@ -2031,18 +2173,16 @@ Window {
                     Rectangle {
                         width: parent.width
                         height: 88
-                        radius: 4
-                        color: root.surfaceLowColor
-                        border.color: root.borderColor
-                        border.width: 1
+                        radius: 0
+                        color: "transparent"
+                        border.width: 0
                         scale: debugEntryMouse.pressed ? 0.985 : 1.0
                         Behavior on scale { NumberAnimation { duration: 90 } }
 
                         Column {
                             anchors.left: parent.left
-                            anchors.leftMargin: 20
                             anchors.right: debugChevron.left
-                            anchors.rightMargin: 14
+                            anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
 
@@ -2065,7 +2205,6 @@ Window {
                         Image {
                             id: debugChevron
                             anchors.right: parent.right
-                            anchors.rightMargin: 20
                             anchors.verticalCenter: parent.verticalCenter
                             width: 18
                             height: 30
@@ -2631,16 +2770,14 @@ Window {
                 Rectangle {
                     width: parent.width
                     height: 76
-                    radius: 4
-                    color: root.surfaceLowColor
-                    border.color: root.borderColor
-                    border.width: 1
+                    radius: 0
+                    color: "transparent"
+                    border.width: 0
                     scale: softRebootMouse.pressed ? 0.985 : 1.0
                     Behavior on scale { NumberAnimation { duration: 90 } }
 
                     Column {
                         anchors.left: parent.left
-                        anchors.leftMargin: 20
                         anchors.right: softRebootChevron.left
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
@@ -2664,7 +2801,6 @@ Window {
                     Image {
                         id: softRebootChevron
                         anchors.right: parent.right
-                        anchors.rightMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
@@ -2685,16 +2821,14 @@ Window {
                 Rectangle {
                     width: parent.width
                     height: 76
-                    radius: 4
-                    color: root.surfaceLowColor
-                    border.color: root.borderColor
-                    border.width: 1
+                    radius: 0
+                    color: "transparent"
+                    border.width: 0
                     scale: xfceActionMouse.pressed ? 0.985 : 1.0
                     Behavior on scale { NumberAnimation { duration: 90 } }
 
                     Column {
                         anchors.left: parent.left
-                        anchors.leftMargin: 20
                         anchors.right: xfceChevron.left
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
@@ -2718,7 +2852,6 @@ Window {
                     Image {
                         id: xfceChevron
                         anchors.right: parent.right
-                        anchors.rightMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
@@ -2735,20 +2868,69 @@ Window {
                     }
                 }
 
+                // Restore default desktop (uninstall Vixen boot integration)
+                Rectangle {
+                    width: parent.width
+                    height: 76
+                    radius: 0
+                    color: "transparent"
+                    border.width: 0
+                    scale: restoreActionMouse.pressed ? 0.985 : 1.0
+                    Behavior on scale { NumberAnimation { duration: 90 } }
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: restoreChevron.left
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+
+                        Text {
+                            width: parent.width
+                            text: "Restore default desktop"
+                            color: root.textPrimaryColor
+                            font.pixelSize: 22
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: "Remove Vixen, all data and reboot to default desktop"
+                            color: root.textMutedColor
+                            font.pixelSize: 16
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Image {
+                        id: restoreChevron
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 28
+                        source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
+                        sourceSize.width: 16
+                        sourceSize.height: 28
+                        rotation: 180
+                        smooth: true
+                    }
+                    MouseArea {
+                        id: restoreActionMouse
+                        anchors.fill: parent
+                        onClicked: root.openDebugConfirm("restore")
+                    }
+                }
+
                 // Reboot action
                 Rectangle {
                     width: parent.width
                     height: 76
-                    radius: 4
-                    color: root.surfaceLowColor
-                    border.color: root.borderColor
-                    border.width: 1
+                    radius: 0
+                    color: "transparent"
+                    border.width: 0
                     scale: rebootActionMouse.pressed ? 0.985 : 1.0
                     Behavior on scale { NumberAnimation { duration: 90 } }
 
                     Column {
                         anchors.left: parent.left
-                        anchors.leftMargin: 20
                         anchors.right: rebootChevron.left
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
@@ -2772,7 +2954,6 @@ Window {
                     Image {
                         id: rebootChevron
                         anchors.right: parent.right
-                        anchors.rightMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
@@ -3129,15 +3310,21 @@ Window {
                         onClicked: root.debugConfirmAction = ""
                     }
                     SmallButton {
-                        width: 190
+                        width: root.debugConfirmAction === "restore-final" ? 230 : 190
                         height: 56
                         primary: true
                         text: root.debugConfirmButton()
                         onClicked: {
                             var action = root.debugConfirmAction
+                            if (action === "restore") {
+                                root.debugConfirmAction = "restore-final"
+                                return
+                            }
                             root.debugConfirmAction = ""
                             if (action === "xfce")
                                 Settings.debugExitToXfce()
+                            else if (action === "restore-final")
+                                Settings.debugRestoreDefaultDesktop()
                             else if (action === "softreboot")
                                 Settings.debugSoftReboot()
                             else if (action === "reboot")

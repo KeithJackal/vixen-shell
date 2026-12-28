@@ -1,0 +1,1315 @@
+#!/usr/bin/env python3
+"""Minimal MTP/PTP responder for the Android f_mtp gadget (/dev/mtp_usb).
+
+Speaks enough MTP 1.0 for libmtp/gvfs: device/storage info, object listing and
+properties, upload/download (using the kernel's zero-copy send/receive ioctls),
+folder creation, delete, rename, move/copy. Runs as root (uid 0), process comm
+is set to MtpServer as required by the vendor f_mtp driver.
+"""
+import errno
+import fcntl
+import os
+import shutil
+import signal
+import stat
+import struct
+import sys
+import time
+
+try:
+    with open('/proc/self/comm', 'w') as f:
+        f.write('MtpServer')
+except Exception:
+    pass
+
+MTP_DEV = '/dev/mtp_usb'
+MTP_BULK_BUFFER_SIZE = 16384
+MTP_SEND_FILE_WITH_HEADER = 0x40204d04
+MTP_RECEIVE_FILE = 0x40204d01
+MTP_SEND_EVENT = 0x40104d03
+
+# Container types
+CMD, DATA, RESP, EVENT = 1, 2, 3, 4
+
+# Response codes
+R_OK = 0x2001
+R_GENERAL = 0x2002
+R_SESSION_NOT_OPEN = 0x2003
+R_INVALID_TX = 0x2004
+R_OP_NOT_SUPPORTED = 0x2005
+R_PARAM_NOT_SUPPORTED = 0x2006
+R_INVALID_STORAGE = 0x2008
+R_INVALID_HANDLE = 0x2009
+R_DEVICE_PROP_NOT_SUPPORTED = 0x200A
+R_INVALID_FORMAT = 0x200B
+R_STORAGE_FULL = 0x200C
+R_ACCESS_DENIED = 0x200F
+R_NO_THUMBNAIL = 0x2010
+R_NO_VALID_OBJECT_INFO = 0x2015
+R_DEVICE_BUSY = 0x2019
+R_INVALID_PARENT = 0x201A
+R_INVALID_PARAMETER = 0x201D
+R_SESSION_ALREADY_OPEN = 0x201E
+R_TX_CANCELLED = 0x201F
+R_INVALID_PROP_CODE = 0xA801
+R_GROUP_NOT_SUPPORTED = 0xA805
+R_DEPTH_NOT_SUPPORTED = 0xA808
+R_OBJECT_TOO_LARGE = 0xA809
+R_OBJECT_PROP_NOT_SUPPORTED = 0xA80A
+
+# Operations
+OP_GET_DEVICE_INFO = 0x1001
+OP_OPEN_SESSION = 0x1002
+OP_CLOSE_SESSION = 0x1003
+OP_GET_STORAGE_IDS = 0x1004
+OP_GET_STORAGE_INFO = 0x1005
+OP_GET_NUM_OBJECTS = 0x1006
+OP_GET_OBJECT_HANDLES = 0x1007
+OP_GET_OBJECT_INFO = 0x1008
+OP_GET_OBJECT = 0x1009
+OP_GET_THUMB = 0x100A
+OP_DELETE_OBJECT = 0x100B
+OP_SEND_OBJECT_INFO = 0x100C
+OP_SEND_OBJECT = 0x100D
+OP_RESET_DEVICE = 0x1010
+OP_GET_DEVICE_PROP_DESC = 0x1014
+OP_GET_DEVICE_PROP_VALUE = 0x1015
+OP_SET_DEVICE_PROP_VALUE = 0x1016
+OP_RESET_DEVICE_PROP_VALUE = 0x1017
+OP_MOVE_OBJECT = 0x1019
+OP_COPY_OBJECT = 0x101A
+OP_GET_PARTIAL_OBJECT = 0x101B
+OP_GET_OBJECT_PROPS_SUPPORTED = 0x9801
+OP_GET_OBJECT_PROP_DESC = 0x9802
+OP_GET_OBJECT_PROP_VALUE = 0x9803
+OP_SET_OBJECT_PROP_VALUE = 0x9804
+OP_GET_OBJECT_PROP_LIST = 0x9805
+OP_GET_OBJECT_REFERENCES = 0x9810
+OP_SET_OBJECT_REFERENCES = 0x9811
+OP_GET_PARTIAL_OBJECT_64 = 0x95C1
+
+# Formats
+FMT_UNDEFINED = 0x3000
+FMT_ASSOCIATION = 0x3001
+FMT_TEXT = 0x3004
+FMT_HTML = 0x3005
+FMT_WAV = 0x3008
+FMT_MP3 = 0x3009
+FMT_AVI = 0x300A
+FMT_MPEG = 0x300B
+FMT_ASF = 0x300C
+FMT_EXIF_JPEG = 0x3801
+FMT_BMP = 0x3804
+FMT_GIF = 0x3807
+FMT_PNG = 0x380B
+FMT_TIFF = 0x380D
+FMT_JP2 = 0x380F
+FMT_WMA = 0xB901
+FMT_OGG = 0xB902
+FMT_AAC = 0xB903
+FMT_FLAC = 0xB906
+FMT_MP4 = 0xB982
+
+# Types
+T_UNDEFINED = 0x0000
+T_UINT8 = 0x0002
+T_UINT16 = 0x0004
+T_UINT32 = 0x0006
+T_UINT64 = 0x0008
+T_UINT128 = 0x000A
+T_STR = 0xFFFF
+T_AUINT16 = 0x4004
+T_AUINT32 = 0x4006
+
+# Object properties
+P_STORAGE_ID = 0xDC01
+P_OBJECT_FORMAT = 0xDC02
+P_PROTECTION_STATUS = 0xDC03
+P_OBJECT_SIZE = 0xDC04
+P_OBJECT_FILE_NAME = 0xDC07
+P_DATE_CREATED = 0xDC08
+P_DATE_MODIFIED = 0xDC09
+P_PARENT_OBJECT = 0xDC0B
+
+CURRENT_UID = os.getuid()
+CURRENT_GID = os.getgid()
+
+EXT_FORMATS = {
+    'mp3': FMT_MP3, 'wav': FMT_WAV, 'flac': FMT_FLAC, 'ogg': FMT_OGG,
+    'oga': FMT_OGG, 'opus': FMT_OGG, 'm4a': FMT_AAC, 'aac': FMT_AAC,
+    'wma': FMT_WMA, 'jpg': FMT_EXIF_JPEG, 'jpeg': FMT_EXIF_JPEG,
+    'png': FMT_PNG, 'gif': FMT_GIF, 'bmp': FMT_BMP, 'tif': FMT_TIFF,
+    'tiff': FMT_TIFF, 'jp2': FMT_JP2, 'mp4': FMT_MP4, 'm4v': FMT_MP4,
+    'avi': FMT_AVI, 'mpg': FMT_MPEG, 'mpeg': FMT_MPEG, 'asf': FMT_ASF,
+    'wmv': FMT_ASF, 'txt': FMT_TEXT, 'md': FMT_TEXT, 'log': FMT_TEXT,
+    'conf': FMT_TEXT, 'cfg': FMT_TEXT, 'ini': FMT_TEXT, 'json': FMT_TEXT,
+    'xml': FMT_TEXT, 'csv': FMT_TEXT, 'py': FMT_TEXT, 'sh': FMT_TEXT,
+    'c': FMT_TEXT, 'h': FMT_TEXT, 'cpp': FMT_TEXT, 'qml': FMT_TEXT,
+    'html': FMT_HTML, 'htm': FMT_HTML,
+}
+
+
+def log(msg):
+    try:
+        print('[vixen-mtp] ' + str(msg), flush=True)
+    except Exception:
+        pass
+
+
+def pack_string(s):
+    if not s:
+        return b'\x00'
+    u = str(s).encode('utf-16le', 'replace')
+    n = len(u) // 2 + 1
+    if n > 255:  # MTP strings are at most 255 UTF-16 code units
+        n = 255
+        u = u[: (n - 1) * 2]
+    return bytes([n]) + u + b'\x00\x00'
+
+
+def unpack_string(data, off):
+    if off >= len(data):
+        return '', off
+    n = data[off]
+    off += 1
+    if n == 0:
+        return '', off
+    raw = data[off:off + n * 2]
+    off += n * 2
+    if len(raw) < n * 2:
+        raw = raw + b'\x00' * (n * 2 - len(raw))
+    s = raw.decode('utf-16le', 'replace')
+    if s.endswith('\x00'):
+        s = s[:-1]
+    return s, off
+
+
+def pack_auint16(vals):
+    return struct.pack('<I', len(vals)) + b''.join(struct.pack('<H', v & 0xFFFF) for v in vals)
+
+
+def pack_auint32(vals):
+    return struct.pack('<I', len(vals)) + b''.join(struct.pack('<I', v & 0xFFFFFFFF) for v in vals)
+
+
+def pack_uint8(v):
+    return struct.pack('<B', v & 0xFF)
+
+
+def pack_uint16(v):
+    return struct.pack('<H', v & 0xFFFF)
+
+
+def pack_uint32(v):
+    return struct.pack('<I', v & 0xFFFFFFFF)
+
+
+def pack_uint64(v):
+    return struct.pack('<Q', v & 0xFFFFFFFFFFFFFFFF)
+
+
+def format_datetime(ts):
+    try:
+        return time.strftime('%Y%m%dT%H%M%S', time.localtime(ts))
+    except Exception:
+        return '19700101T000000'
+
+
+def parse_datetime(s):
+    try:
+        return time.mktime(time.strptime(s, '%Y%m%dT%H%M%S'))
+    except Exception:
+        return 0
+
+
+def format_for_path(path, is_dir):
+    if is_dir:
+        return FMT_ASSOCIATION
+    ext = os.path.splitext(path)[1].lower().lstrip('.')
+    return EXT_FORMATS.get(ext, FMT_UNDEFINED)
+
+
+def prop_type(code):
+    return {
+        P_STORAGE_ID: T_UINT32,
+        P_OBJECT_FORMAT: T_UINT16,
+        P_PROTECTION_STATUS: T_UINT16,
+        P_OBJECT_SIZE: T_UINT32,
+        P_OBJECT_FILE_NAME: T_STR,
+        P_DATE_CREATED: T_STR,
+        P_DATE_MODIFIED: T_STR,
+        P_PARENT_OBJECT: T_UINT32,
+    }.get(code, T_UNDEFINED)
+
+
+SUPPORTED_OBJECT_PROPS = [
+    P_STORAGE_ID, P_OBJECT_FORMAT, P_PROTECTION_STATUS, P_OBJECT_SIZE,
+    P_OBJECT_FILE_NAME, P_DATE_CREATED, P_DATE_MODIFIED, P_PARENT_OBJECT,
+]
+
+
+class Storage:
+    def __init__(self, sid, path, desc, stype, read_only=False):
+        self.sid = sid
+        self.path = os.path.realpath(path)
+        self.desc = desc
+        self.stype = stype
+        self.read_only = read_only
+
+
+class MtpResponder:
+    def __init__(self, fd):
+        self.fd = fd
+        self.session_open = False
+        self.session_id = 0
+        self.storage_by_sid = {}
+        self.storage_by_path = {}
+        self.next_storage_sid = 0x00020001
+        self.handles = {}      # handle -> (sid, path)
+        self.paths = {}        # (sid, path) -> handle
+        self.next_handle = 0x00000001
+        self.pending_send = None
+        self.running = True
+        self.refresh_storages()
+
+    # ---------------- storages / handles ----------------
+    def refresh_storages(self):
+        # External media only: expose the mounted SD card, never internal
+        # /root. Hosts such as libmtp resolve relative upload targets like
+        # /Music against the first (only) storage, so this makes uploads land
+        # on external media instead of internal storage.
+        for base in ('/run/media/root', '/media/root'):
+            if not os.path.isdir(base):
+                continue
+            try:
+                names = sorted(os.listdir(base))
+            except OSError:
+                continue
+            for name in names:
+                if name.startswith('.'):
+                    continue
+                p = os.path.join(base, name)
+                if not os.path.isdir(p):
+                    continue
+                real = os.path.realpath(p)
+                if not os.path.ismount(real):
+                    continue
+                if real in self.storage_by_path:
+                    continue
+                # Keep storage IDs stable for the lifetime of the daemon.
+                sid = None
+                for s in self.storage_by_sid.values():
+                    if s.path == real:
+                        sid = s.sid
+                        break
+                if sid is None:
+                    sid = self.next_storage_sid
+                    self.next_storage_sid += 1
+                self.add_storage(sid, real, 'SD card', 0x0004)
+
+    def add_storage(self, sid, path, desc, stype):
+        if sid in self.storage_by_sid or not os.path.isdir(path):
+            return
+        s = Storage(sid, path, desc, stype)
+        self.storage_by_sid[sid] = s
+        self.storage_by_path[s.path] = s
+
+    def storages(self):
+        self.refresh_storages()
+        return list(self.storage_by_sid.values())
+
+    def storage(self, sid):
+        if sid in (0, 0xFFFFFFFF):
+            return None
+        self.refresh_storages()
+        return self.storage_by_sid.get(sid)
+
+    def storage_for_path(self, path):
+        best = None
+        for s in self.storage_by_sid.values():
+            if path == s.path or path.startswith(s.path.rstrip('/') + '/'):
+                if best is None or len(s.path) > len(best.path):
+                    best = s
+        return best
+
+    def within_storage(self, storage, path):
+        if storage is None:
+            return False
+        root = storage.path.rstrip('/')
+        return path == root or path.startswith(root + '/')
+
+    def ensure_handle(self, sid, path):
+        if sid not in self.storage_by_sid:
+            return None
+        storage = self.storage_by_sid[sid]
+        path = os.path.normpath(path)
+        if not self.within_storage(storage, path):
+            return None
+        key = (sid, path)
+        h = self.paths.get(key)
+        if h is not None:
+            return h
+        h = self.next_handle
+        self.next_handle += 1
+        self.handles[h] = key
+        self.paths[key] = h
+        return h
+
+    def lookup_handle(self, h):
+        key = self.handles.get(h)
+        if not key:
+            return None
+        sid, path = key
+        storage = self.storage(sid)
+        if not storage or not os.path.exists(path):
+            self.drop_handle(h)
+            return None
+        return sid, path
+
+    def drop_handle(self, h):
+        key = self.handles.pop(h, None)
+        if key:
+            self.paths.pop(key, None)
+
+    def drop_subtree(self, sid, path):
+        root = path.rstrip('/')
+        for k, (hsid, hp) in list(self.handles.items()):
+            if hsid == sid and (hp == root or hp.startswith(root + '/')):
+                self.handles.pop(k, None)
+                self.paths.pop((hsid, hp), None)
+
+    def rename_handle_path(self, sid, old, new):
+        old = os.path.normpath(old)
+        new = os.path.normpath(new)
+        root_old = old.rstrip('/')
+        for k, (hsid, hp) in list(self.handles.items()):
+            if hsid == sid and (hp == root_old or hp.startswith(root_old + '/')):
+                suffix = hp[len(root_old):]
+                newp = new + suffix
+                self.handles[k] = (sid, newp)
+                self.paths.pop((sid, hp), None)
+                self.paths[(sid, newp)] = k
+
+    def parent_handle(self, sid, path):
+        storage = self.storage(sid)
+        if not storage:
+            return 0
+        root = storage.path.rstrip('/')
+        p = os.path.normpath(os.path.dirname(path.rstrip('/')))
+        if p == root or p == '/' or p == '' or not self.within_storage(storage, p):
+            return 0
+        return self.ensure_handle(sid, p) or 0
+
+    def children(self, sid, dirpath, want_format=0):
+        storage = self.storage(sid)
+        if not storage:
+            return []
+        dirpath = os.path.normpath(dirpath)
+        if not os.path.isdir(dirpath) or not self.within_storage(storage, dirpath):
+            return []
+        out = []
+        try:
+            names = sorted(os.listdir(dirpath), key=lambda x: (x.startswith('.'), x.casefold()))
+        except OSError:
+            return []
+        for name in names:
+            if name in ('.', '..') or name.startswith('.'):
+                continue
+            full = os.path.normpath(os.path.join(dirpath, name))
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            is_dir = stat.S_ISDIR(st.st_mode)
+            if not (is_dir or stat.S_ISREG(st.st_mode)):
+                continue
+            if not self.within_storage(storage, full):
+                continue
+            fmt = format_for_path(full, is_dir)
+            if want_format not in (0, 0xFFFFFFFF) and fmt != want_format:
+                continue
+            h = self.ensure_handle(sid, full)
+            if h is not None:
+                out.append((h, full, is_dir, fmt))
+        return out
+
+    def all_objects(self, want_format=0):
+        result = []
+        for s in self.storages():
+            for h, p, is_dir, fmt in self.children(s.sid, s.path, want_format):
+                result.append((s.sid, h, p, is_dir, fmt))
+        return result
+
+    # ---------------- IO ----------------
+    def read_chunk(self):
+        while self.running:
+            try:
+                data = os.read(self.fd, MTP_BULK_BUFFER_SIZE)
+                if data:
+                    return data
+            except InterruptedError:
+                continue
+            except OSError as e:
+                if e.errno in (errno.EINTR,):
+                    continue
+                if e.errno in (errno.ECANCELED, errno.EIO, errno.ENODEV, errno.EBUSY):
+                    time.sleep(0.05)
+                    continue
+                log('read error: %s' % e)
+                time.sleep(0.1)
+        return b''
+
+    def read_full_container(self):
+        buf = self.read_chunk()
+        while len(buf) < 12:
+            more = self.read_chunk()
+            if not more:
+                return None
+            buf += more
+        length, typ, code, txid = struct.unpack_from('<IHHI', buf, 0)
+        if length < 12:
+            return None
+        while len(buf) < length:
+            more = self.read_chunk()
+            if not more:
+                return None
+            buf += more
+        return buf[:length]
+
+    def write_packet(self, pkt):
+        try:
+            n = os.write(self.fd, pkt)
+            if n != len(pkt):
+                log('short write %d/%d' % (n, len(pkt)))
+        except OSError as e:
+            log('write error: %s' % e)
+
+    def send_data(self, txid, opcode, payload=b''):
+        hdr = struct.pack('<IHHI', 12 + len(payload), DATA, opcode & 0xFFFF, txid & 0xFFFFFFFF)
+        self.write_packet(hdr + payload)
+
+    def send_response(self, txid, code, params=()):
+        payload = b''.join(struct.pack('<I', p & 0xFFFFFFFF) for p in params)
+        hdr = struct.pack('<IHHI', 12 + len(payload), RESP, code & 0xFFFF, txid & 0xFFFFFFFF)
+        self.write_packet(hdr + payload)
+
+    def ioctl_send_file(self, path, offset, length, opcode, txid):
+        f = os.open(path, os.O_RDONLY)
+        try:
+            arg = struct.pack('=i4xqqH2xI', f, int(offset), int(length),
+                              opcode & 0xFFFF, txid & 0xFFFFFFFF)
+            fcntl.ioctl(self.fd, MTP_SEND_FILE_WITH_HEADER, arg)
+        finally:
+            os.close(f)
+
+    def ioctl_receive_file(self, f, offset, length):
+        arg = struct.pack('=i4xqqH2xI', f, int(offset), int(length), 0, 0)
+        fcntl.ioctl(self.fd, MTP_RECEIVE_FILE, arg)
+
+    # ---------------- properties ----------------
+    def object_format(self, path):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return FMT_UNDEFINED
+        return format_for_path(path, stat.S_ISDIR(st.st_mode))
+
+    def object_prop_value(self, sid, path, handle, prop):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        is_dir = stat.S_ISDIR(st.st_mode)
+        if prop == P_STORAGE_ID:
+            return T_UINT32, pack_uint32(sid)
+        if prop == P_OBJECT_FORMAT:
+            return T_UINT16, pack_uint16(format_for_path(path, is_dir))
+        if prop == P_PROTECTION_STATUS:
+            return T_UINT16, pack_uint16(0)
+        if prop == P_OBJECT_SIZE:
+            size = 0 if is_dir else st.st_size
+            return T_UINT32, pack_uint32(min(size, 0xFFFFFFFF))
+        if prop == P_OBJECT_FILE_NAME:
+            return T_STR, pack_string(os.path.basename(path.rstrip('/')))
+        if prop == P_DATE_CREATED:
+            return T_STR, pack_string(format_datetime(st.st_ctime))
+        if prop == P_DATE_MODIFIED:
+            return T_STR, pack_string(format_datetime(st.st_mtime))
+        if prop == P_PARENT_OBJECT:
+            return T_UINT32, pack_uint32(self.parent_handle(sid, path))
+        return None
+
+    def build_prop_list(self, objects, property_code=0xFFFFFFFF):
+        # objects: list of (sid, handle, path)
+        body = bytearray()
+        count = 0
+        for sid, h, path in objects:
+            props = SUPPORTED_OBJECT_PROPS if property_code in (0, 0xFFFFFFFF) else [property_code]
+            for p in props:
+                val = self.object_prop_value(sid, path, h, p)
+                if val is None:
+                    continue
+                typ, raw = val
+                body += struct.pack('<IHH', h, p, typ) + raw
+                count += 1
+        return struct.pack('<I', count) + bytes(body)
+
+    def build_object_info(self, sid, path, handle):
+        st = os.lstat(path)
+        is_dir = stat.S_ISDIR(st.st_mode)
+        fmt = format_for_path(path, is_dir)
+        size = 0 if is_dir else st.st_size
+        parent = self.parent_handle(sid, path)
+        out = bytearray()
+        out += struct.pack('<IHH', sid, fmt, 0)
+        out += struct.pack('<I', min(size, 0xFFFFFFFF))
+        out += struct.pack('<HIIIIII', 0, 0, 0, 0, 0, 0, 0)  # thumb + image dims
+        out += struct.pack('<IHII', parent, 1 if is_dir else 0, 0, 0)
+        out += pack_string(os.path.basename(path.rstrip('/')))
+        out += pack_string(format_datetime(st.st_ctime))
+        out += pack_string(format_datetime(st.st_mtime))
+        out += pack_string('')  # keywords
+        return bytes(out)
+
+    # ---------------- request handlers ----------------
+    def device_battery(self):
+        try:
+            return max(0, min(100, int(open('/sys/class/power_supply/battery/capacity').read().strip())))
+        except Exception:
+            return 100
+
+    def handle_command(self, opcode, txid, params):
+        log('CMD %04x tx=%d params=%s' % (opcode, txid, [hex(p) for p in params]))
+        try:
+            self.dispatch(opcode, txid, params)
+        except Exception as e:
+            log('EXC op=%04x: %r' % (opcode, e))
+            import traceback
+            traceback.print_exc()
+            self.send_response(txid, R_GENERAL)
+
+    def dispatch(self, opcode, txid, params):
+        if opcode == OP_GET_DEVICE_INFO:
+            ops = [
+                OP_GET_DEVICE_INFO, OP_OPEN_SESSION, OP_CLOSE_SESSION,
+                OP_GET_STORAGE_IDS, OP_GET_STORAGE_INFO, OP_GET_NUM_OBJECTS,
+                OP_GET_OBJECT_HANDLES, OP_GET_OBJECT_INFO, OP_GET_OBJECT,
+                OP_DELETE_OBJECT, OP_SEND_OBJECT_INFO, OP_SEND_OBJECT,
+                OP_RESET_DEVICE, OP_GET_DEVICE_PROP_DESC, OP_GET_DEVICE_PROP_VALUE,
+                OP_SET_DEVICE_PROP_VALUE, OP_RESET_DEVICE_PROP_VALUE,
+                OP_MOVE_OBJECT, OP_COPY_OBJECT, OP_GET_PARTIAL_OBJECT,
+                OP_GET_OBJECT_PROPS_SUPPORTED, OP_GET_OBJECT_PROP_DESC,
+                OP_GET_OBJECT_PROP_VALUE, OP_SET_OBJECT_PROP_VALUE,
+                OP_GET_OBJECT_PROP_LIST, OP_GET_OBJECT_REFERENCES,
+                OP_SET_OBJECT_REFERENCES, OP_GET_PARTIAL_OBJECT_64,
+            ]
+            events = [0x4002, 0x4003, 0x4004, 0x4005, 0x4006]
+            dev_props = [0x5001, 0xD402]
+            capture = [FMT_UNDEFINED]
+            playback = [FMT_UNDEFINED, FMT_ASSOCIATION, FMT_TEXT, FMT_HTML,
+                        FMT_WAV, FMT_MP3, FMT_AVI, FMT_MPEG, FMT_ASF, FMT_EXIF_JPEG,
+                        FMT_BMP, FMT_GIF, FMT_PNG, FMT_TIFF, FMT_JP2, FMT_WMA,
+                        FMT_OGG, FMT_AAC, FMT_FLAC, FMT_MP4]
+            d = bytearray()
+            d += struct.pack('<HIH', 100, 6, 100)
+            d += pack_string('microsoft.com: 1.0; android.com: 1.0;')
+            d += struct.pack('<H', 0)
+            d += pack_auint16(ops)
+            d += pack_auint16(events)
+            d += pack_auint16(dev_props)
+            d += pack_auint16(capture)
+            d += pack_auint16(playback)
+            d += pack_string('Vixen')
+            d += pack_string('Vixen YMP-A1')
+            d += pack_string('Vixen 1.4.0')
+            d += pack_string('VIXENYMPA1')
+            self.send_data(txid, opcode, bytes(d))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_OPEN_SESSION:
+            sid = params[0] if params else 0
+            if self.session_open:
+                self.send_response(txid, R_SESSION_ALREADY_OPEN, [self.session_id])
+                return
+            self.session_open = True
+            self.session_id = sid or 1
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_CLOSE_SESSION, OP_RESET_DEVICE):
+            self.session_open = False
+            self.pending_send = None
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_STORAGE_IDS:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            ids = [s.sid for s in self.storages()]
+            self.send_data(txid, opcode, pack_auint32(ids))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_STORAGE_INFO:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            sid = params[0]
+            st = self.storage(sid)
+            if not st:
+                self.send_response(txid, R_INVALID_STORAGE)
+                return
+            try:
+                sv = os.statvfs(st.path)
+                total = sv.f_blocks * sv.f_frsize
+                free = sv.f_bavail * sv.f_frsize
+            except OSError:
+                total = free = 0
+            access = 0x0001 if st.read_only else 0x0000
+            d = bytearray()
+            d += struct.pack('<HHH', st.stype, 0x0002, access)
+            d += pack_uint64(total)
+            d += pack_uint64(free)
+            d += pack_uint32(0x40000000)
+            d += pack_string(st.desc)
+            d += pack_string('')
+            self.send_data(txid, opcode, bytes(d))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_GET_OBJECT_HANDLES, OP_GET_NUM_OBJECTS):
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 3:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            sid, fmt, parent = params[0], params[1], params[2]
+            storages = self.storages() if sid in (0, 0xFFFFFFFF) else [self.storage(sid)]
+            if any(s is None for s in storages):
+                self.send_response(txid, R_INVALID_STORAGE)
+                return
+            handles = []
+            if parent in (0, 0xFFFFFFFF):
+                for s in storages:
+                    for h, p, is_dir, ffmt in self.children(s.sid, s.path, fmt):
+                        handles.append(h)
+            else:
+                key = self.lookup_handle(parent)
+                if not key:
+                    self.send_response(txid, R_INVALID_HANDLE)
+                    return
+                psid, ppath = key
+                if not os.path.isdir(ppath):
+                    self.send_response(txid, R_INVALID_PARENT)
+                    return
+                for h, p, is_dir, ffmt in self.children(psid, ppath, fmt):
+                    handles.append(h)
+            if opcode == OP_GET_NUM_OBJECTS:
+                self.send_response(txid, R_OK, [len(handles)])
+            else:
+                self.send_data(txid, opcode, pack_auint32(handles))
+                self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_OBJECT_INFO:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            key = self.lookup_handle(params[0])
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            sid, path = key
+            self.send_data(txid, opcode, self.build_object_info(sid, path, params[0]))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_GET_OBJECT, OP_GET_PARTIAL_OBJECT, OP_GET_PARTIAL_OBJECT_64):
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            handle = params[0]
+            key = self.lookup_handle(handle)
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            sid, path = key
+            if os.path.isdir(path):
+                self.send_response(txid, R_GENERAL)
+                return
+            try:
+                size = os.stat(path).st_size
+            except OSError:
+                self.send_response(txid, R_GENERAL)
+                return
+            if opcode == OP_GET_OBJECT:
+                offset, length = 0, size
+                rparams = []
+            elif opcode == OP_GET_PARTIAL_OBJECT:
+                if len(params) < 3:
+                    self.send_response(txid, R_INVALID_PARAMETER)
+                    return
+                offset = params[1]
+                length = params[2]
+                if offset > size:
+                    length = 0
+                else:
+                    length = min(length, size - offset)
+                rparams = [length]
+            else:
+                if len(params) < 4:
+                    self.send_response(txid, R_INVALID_PARAMETER)
+                    return
+                offset = params[1] | (params[2] << 32)
+                length = params[3]
+                if offset > size:
+                    length = 0
+                else:
+                    length = min(length, size - offset)
+                rparams = [length & 0xFFFFFFFF, (length >> 32) & 0xFFFFFFFF]
+            try:
+                self.ioctl_send_file(path, offset, length, opcode, txid)
+            except OSError as e:
+                log('send file failed %s: %s' % (path, e))
+                self.send_response(txid, R_GENERAL)
+                return
+            self.send_response(txid, R_OK, rparams)
+            return
+
+        if opcode == OP_GET_THUMB:
+            self.send_response(txid, R_NO_THUMBNAIL)
+            return
+
+        if opcode == OP_SEND_OBJECT_INFO:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 2:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            sid, parent = params[0], params[1]
+            st = self.storage(sid)
+            if not st:
+                self.send_response(txid, R_INVALID_STORAGE)
+                return
+            data_pkt = self.read_full_container()
+            if not data_pkt or len(data_pkt) < 12:
+                self.send_response(txid, R_GENERAL)
+                return
+            length, typ, code, dtx = struct.unpack_from('<IHHI', data_pkt, 0)
+            if typ != DATA:
+                self.send_response(txid, R_GENERAL)
+                return
+            payload = data_pkt[12:12 + length - 12]
+            if len(payload) < 52:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            (info_sid, fmt, protection, size, thumbfmt, thumbsize, thumbw,
+             thumbh, imagew, imageh, imagedepth, info_parent,
+             assoc_type, assoc_desc, seq) = struct.unpack_from('<IHHIHIIIIIIIHII', payload, 0)
+            name, off = unpack_string(payload, 52)
+            created, off = unpack_string(payload, off)
+            modified, off = unpack_string(payload, off)
+            keywords, off = unpack_string(payload, off)
+            name = name.strip()
+            if not name or name in ('.', '..') or '/' in name or '\x00' in name:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            if parent == 0xFFFFFFFF:
+                parent_handle = 0
+                parent_path = st.path
+            elif parent == 0:
+                parent_handle = 0
+                parent_path = st.path
+            else:
+                key = self.lookup_handle(parent)
+                if not key:
+                    self.send_response(txid, R_INVALID_PARENT)
+                    return
+                psid, ppath = key
+                if psid != sid or not os.path.isdir(ppath):
+                    self.send_response(txid, R_INVALID_PARENT)
+                    return
+                parent_handle = parent
+                parent_path = ppath
+            dest = os.path.normpath(os.path.join(parent_path, name))
+            if not self.within_storage(st, dest) or dest == st.path:
+                self.send_response(txid, R_ACCESS_DENIED)
+                return
+            h = self.ensure_handle(sid, dest)
+            if h is None:
+                self.send_response(txid, R_GENERAL)
+                return
+            if fmt == FMT_ASSOCIATION:
+                try:
+                    os.mkdir(dest, 0o755)
+                except FileExistsError:
+                    pass
+                except OSError as e:
+                    log('mkdir failed %s: %s' % (dest, e))
+                    self.drop_handle(h)
+                    self.send_response(txid, R_GENERAL)
+                    return
+                self.pending_send = None
+                self.send_response(txid, R_OK, [sid, parent_handle, h])
+                return
+            self.pending_send = {
+                'sid': sid, 'parent': parent_handle, 'path': dest,
+                'handle': h, 'format': fmt, 'size': size,
+                'mtime': parse_datetime(modified),
+            }
+            self.send_response(txid, R_OK, [sid, parent_handle, h])
+            return
+
+        if opcode == OP_SEND_OBJECT:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            pending = self.pending_send
+            if not pending:
+                self.send_response(txid, R_NO_VALID_OBJECT_INFO)
+                return
+            self.pending_send = None
+            # Read the first data chunk (data container header + initial bytes).
+            chunk = self.read_chunk()
+            while len(chunk) < 12:
+                more = self.read_chunk()
+                if not more:
+                    break
+                chunk += more
+            if len(chunk) < 12:
+                self.drop_handle(pending['handle'])
+                self.send_response(txid, R_GENERAL)
+                return
+            dlen, dtype, dcode, dtx = struct.unpack_from('<IHHI', chunk, 0)
+            if dtype != DATA:
+                self.drop_handle(pending['handle'])
+                self.send_response(txid, R_GENERAL)
+                return
+            payload = chunk[12:]
+            declared = max(0, dlen - 12)
+            if len(payload) > declared:
+                payload = payload[:declared]
+            declared_size = pending['size']
+            dest = pending['path']
+            try:
+                f = os.open(dest, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o644)
+            except OSError as e:
+                log('open upload failed %s: %s' % (dest, e))
+                self.drop_handle(pending['handle'])
+                self.send_response(txid, R_GENERAL)
+                return
+            ok = True
+            try:
+                written = os.write(f, payload)
+                if written != len(payload):
+                    ok = False
+                if ok:
+                    if declared_size == 0xFFFFFFFF or declared_size == 0xFFFFFFFFFFFFFFFF:
+                        remaining = 0xFFFFFFFF
+                        full = payload
+                        # If the declared container includes all data and was
+                        # short, kernel will stop on a short packet/ZLP.
+                    else:
+                        full = min(declared_size, 0xFFFFFFFF)
+                        remaining = max(0, full - len(payload))
+                    if remaining > 0:
+                        self.ioctl_receive_file(f, len(payload), remaining)
+                if ok:
+                    try:
+                        os.fchmod(f, 0o644)
+                        os.fchown(f, CURRENT_UID, CURRENT_GID)
+                    except OSError:
+                        pass
+                    mt = pending.get('mtime') or 0
+                    if mt > 0:
+                        try:
+                            os.utime(f, (mt, mt))
+                        except OSError:
+                            pass
+            except OSError as e:
+                log('receive upload failed %s: %s' % (dest, e))
+                ok = False
+            finally:
+                try:
+                    os.close(f)
+                except OSError:
+                    pass
+            if not ok:
+                try:
+                    os.unlink(dest)
+                except OSError:
+                    pass
+                self.drop_handle(pending['handle'])
+                self.send_response(txid, R_GENERAL)
+                return
+            # Reassign handle in case path mapping was dropped/stale.
+            sid = pending['sid']
+            self.ensure_handle(sid, dest)
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_DELETE_OBJECT:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            key = self.lookup_handle(params[0])
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            sid, path = key
+            st = self.storage(sid)
+            if not st or path == st.path:
+                self.send_response(txid, R_ACCESS_DENIED)
+                return
+            try:
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                else:
+                    os.unlink(path)
+            except OSError as e:
+                log('delete failed %s: %s' % (path, e))
+                self.send_response(txid, R_GENERAL)
+                return
+            self.drop_subtree(sid, path)
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_MOVE_OBJECT, OP_COPY_OBJECT):
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 3:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            handle, new_sid, new_parent = params[0], params[1], params[2]
+            key = self.lookup_handle(handle)
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            old_sid, old_path = key
+            new_st = self.storage(new_sid)
+            if not new_st:
+                self.send_response(txid, R_INVALID_STORAGE)
+                return
+            if new_parent in (0, 0xFFFFFFFF):
+                dest_dir = new_st.path
+                parent_handle = 0
+            else:
+                pkey = self.lookup_handle(new_parent)
+                if not pkey:
+                    self.send_response(txid, R_INVALID_PARENT)
+                    return
+                psid, dest_dir = pkey
+                if psid != new_sid or not os.path.isdir(dest_dir):
+                    self.send_response(txid, R_INVALID_PARENT)
+                    return
+                parent_handle = new_parent
+            dest = os.path.normpath(os.path.join(dest_dir, os.path.basename(old_path)))
+            if not self.within_storage(new_st, dest):
+                self.send_response(txid, R_ACCESS_DENIED)
+                return
+            try:
+                if opcode == OP_MOVE_OBJECT:
+                    if os.path.exists(dest):
+                        self.send_response(txid, R_GENERAL)
+                        return
+                    shutil.move(old_path, dest)
+                    self.rename_handle_path(old_sid, old_path, dest)
+                    # If moved between storages update storage key map
+                    if old_sid != new_sid:
+                        self.drop_subtree(old_sid, old_path)
+                else:
+                    if os.path.isdir(old_path):
+                        shutil.copytree(old_path, dest)
+                    else:
+                        shutil.copy2(old_path, dest)
+                new_h = self.ensure_handle(new_sid, dest)
+            except OSError as e:
+                log('move/copy failed: %s' % e)
+                self.send_response(txid, R_GENERAL)
+                return
+            self.send_response(txid, R_OK, [new_h or 0, parent_handle])
+            return
+
+        if opcode == OP_GET_OBJECT_PROPS_SUPPORTED:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            self.send_data(txid, opcode, pack_auint16(SUPPORTED_OBJECT_PROPS))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_OBJECT_PROP_DESC:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            prop = params[0]
+            typ = prop_type(prop)
+            if typ == T_UNDEFINED:
+                self.send_response(txid, R_INVALID_PROP_CODE)
+                return
+            d = bytearray()
+            d += struct.pack('<HHB', prop, typ, 0)
+            if typ == T_STR:
+                d += pack_string('')
+            elif typ == T_UINT16:
+                d += pack_uint16(0)
+            else:
+                d += pack_uint32(0)
+            d += pack_uint32(0)  # group code
+            d += pack_uint8(0)   # form flag none
+            self.send_data(txid, opcode, bytes(d))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_OBJECT_PROP_VALUE:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 2:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            handle, prop = params[0], params[1]
+            key = self.lookup_handle(handle)
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            sid, path = key
+            val = self.object_prop_value(sid, path, handle, prop)
+            if val is None:
+                self.send_response(txid, R_INVALID_PROP_CODE)
+                return
+            self.send_data(txid, opcode, val[1])
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_SET_OBJECT_PROP_VALUE:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 2:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            handle, prop = params[0], params[1]
+            data_pkt = self.read_full_container()
+            if not data_pkt:
+                self.send_response(txid, R_GENERAL)
+                return
+            length, typ, code, dtx = struct.unpack_from('<IHHI', data_pkt, 0)
+            payload = data_pkt[12:12 + max(0, length - 12)]
+            key = self.lookup_handle(handle)
+            if not key:
+                self.send_response(txid, R_INVALID_HANDLE)
+                return
+            sid, path = key
+            if prop == P_OBJECT_FILE_NAME:
+                newname, _ = unpack_string(payload, 0)
+                newname = newname.strip()
+                if not newname or newname in ('.', '..') or '/' in newname:
+                    self.send_response(txid, R_INVALID_PARAMETER)
+                    return
+                dest = os.path.normpath(os.path.join(os.path.dirname(path), newname))
+                st = self.storage(sid)
+                if not st or not self.within_storage(st, dest):
+                    self.send_response(txid, R_ACCESS_DENIED)
+                    return
+                try:
+                    if os.path.exists(dest):
+                        self.send_response(txid, R_GENERAL)
+                        return
+                    os.rename(path, dest)
+                    self.rename_handle_path(sid, path, dest)
+                except OSError as e:
+                    log('rename failed %s -> %s: %s' % (path, dest, e))
+                    self.send_response(txid, R_GENERAL)
+                    return
+                self.send_response(txid, R_OK)
+                return
+            # Other properties are silently accepted as no-ops if supported.
+            if prop_type(prop) == T_UNDEFINED:
+                self.send_response(txid, R_INVALID_PROP_CODE)
+            else:
+                self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_OBJECT_PROP_LIST:
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if len(params) < 5:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            handle, want_fmt, prop, group, depth = params[0], params[1], params[2], params[3], params[4]
+            if group != 0:
+                self.send_response(txid, R_GROUP_NOT_SUPPORTED)
+                return
+            if depth == 0xFFFFFFFF and handle in (0, 0xFFFFFFFF):
+                handle = 0xFFFFFFFF
+                depth = 0
+            if depth not in (0, 1):
+                self.send_response(txid, R_DEPTH_NOT_SUPPORTED)
+                return
+            objects = []
+            if handle == 0xFFFFFFFF:
+                for sid, h, p, is_dir, fmt in self.all_objects(want_fmt):
+                    objects.append((sid, h, p))
+            elif handle == 0:
+                for sid, h, p, is_dir, fmt in self.all_objects(want_fmt):
+                    # top-level children only
+                    s = self.storage(sid)
+                    if s and os.path.dirname(p) == s.path:
+                        objects.append((sid, h, p))
+            else:
+                key = self.lookup_handle(handle)
+                if not key:
+                    self.send_response(txid, R_INVALID_HANDLE)
+                    return
+                sid, path = key
+                fmt = self.object_format(path)
+                if want_fmt in (0, 0xFFFFFFFF) or fmt == want_fmt:
+                    objects.append((sid, handle, path))
+                if depth == 1 and os.path.isdir(path):
+                    for h, p, is_dir, ffmt in self.children(sid, path, want_fmt):
+                        objects.append((sid, h, p))
+            if prop == 0:
+                # Some hosts send 0 to mean all properties.
+                prop = 0xFFFFFFFF
+            data = self.build_prop_list(objects, prop)
+            self.send_data(txid, opcode, data)
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_GET_OBJECT_REFERENCES, OP_SET_OBJECT_REFERENCES):
+            if not self.session_open:
+                self.send_response(txid, R_SESSION_NOT_OPEN)
+                return
+            if opcode == OP_SET_OBJECT_REFERENCES:
+                pkt = self.read_full_container()
+            else:
+                self.send_data(txid, opcode, pack_auint32([]))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_DEVICE_PROP_DESC:
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            prop = params[0]
+            d = bytearray()
+            if prop == 0x5001:
+                cur = self.device_battery()
+                d += struct.pack('<HHB', prop, T_UINT8, 0)
+                d += pack_uint8(cur) + pack_uint8(cur)
+                d += pack_uint8(0)
+            elif prop == 0xD402:
+                name = 'Vixen YMP-A1'
+                d += struct.pack('<HHB', prop, T_STR, 0)
+                d += pack_string(name) + pack_string(name)
+                d += pack_uint8(0)
+            else:
+                self.send_response(txid, R_DEVICE_PROP_NOT_SUPPORTED)
+                return
+            self.send_data(txid, opcode, bytes(d))
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode == OP_GET_DEVICE_PROP_VALUE:
+            if not params:
+                self.send_response(txid, R_INVALID_PARAMETER)
+                return
+            prop = params[0]
+            if prop == 0x5001:
+                self.send_data(txid, opcode, pack_uint8(self.device_battery()))
+            elif prop == 0xD402:
+                self.send_data(txid, opcode, pack_string('Vixen YMP-A1'))
+            else:
+                self.send_response(txid, R_DEVICE_PROP_NOT_SUPPORTED)
+                return
+            self.send_response(txid, R_OK)
+            return
+
+        if opcode in (OP_SET_DEVICE_PROP_VALUE, OP_RESET_DEVICE_PROP_VALUE):
+            if opcode == OP_SET_DEVICE_PROP_VALUE:
+                pkt = self.read_full_container()
+            self.send_response(txid, R_OK)
+            return
+
+        log('UNSUPPORTED op %04x' % opcode)
+        self.send_response(txid, R_OP_NOT_SUPPORTED)
+
+    # ---------------- main loop ----------------
+    def run(self):
+        while self.running:
+            pkt = self.read_full_container()
+            if not pkt:
+                continue
+            if len(pkt) < 12:
+                continue
+            length, typ, code, txid = struct.unpack_from('<IHHI', pkt, 0)
+            if typ != CMD:
+                log('unexpected container type %d code=%04x len=%d' % (typ, code, length))
+                continue
+            nparams = max(0, (length - 12) // 4)
+            params = []
+            off = 12
+            for _ in range(nparams):
+                if off + 4 > len(pkt):
+                    break
+                params.append(struct.unpack_from('<I', pkt, off)[0])
+                off += 4
+            self.handle_command(code, txid, params)
+        log('responder stopping')
+
+
+def main():
+    try:
+        os.makedirs('/var/log', exist_ok=True)
+    except OSError:
+        pass
+    def _stop(signum, frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    try:
+        fd = os.open(MTP_DEV, os.O_RDWR)
+    except OSError as e:
+        log('open %s failed: %s' % (MTP_DEV, e))
+        return 1
+    log('started pid=%d comm=%s' % (os.getpid(), open('/proc/self/comm').read().strip()))
+    r = MtpResponder(fd)
+    try:
+        r.run()
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

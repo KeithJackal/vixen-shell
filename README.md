@@ -11,7 +11,7 @@ project.
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.5** (`src/shell-identity.h`).
+Current version: **Vixen 1.5.1** (`src/shell-identity.h`).
 
 ## Socials and external contact
 
@@ -22,6 +22,36 @@ Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 <img width="51.2" height="51.2" alt="Keith" src="https://github.com/user-attachments/assets/e656c001-9c01-4c36-ab86-030a8615ca6b" />
 
 ## Release notes
+
+New in 1.5.1:
+- **Target-hardware installation and reversion:** `install.sh` provides a
+  full installation flow with a disclaimer, Wayland/GPU compatibility checks,
+  boot-splash PNG/raw asset installation, tty1 desktop profile relocation and
+  backup state under `/var/lib/vixen-install`. Settings → Debug → **Restore
+  default desktop** (or `install.sh --uninstall`) restores the chosen desktop
+  environment; the Debug action now uses a second confirmation warning and
+  removes all Vixen runtime files, helper scripts/hooks, auto-installed
+  packages, configs, caches, logs, wallpapers, notes and residual files while
+  preserving pre-existing platform helpers and the restored desktop profile.
+- **Automatic dependency installation:** `system/deps.sh` detects
+  apk/apt/pacman/dnf/zypper/xbps package managers and installs missing build,
+  runtime and bundled-app dependencies with retries (and `sudo` when needed).
+  `build.sh` checks build dependencies before compiling and app runtime
+  dependencies afterwards; Music GStreamer elements, Browser PyGObject/GTK3/
+  WebKit2GTK 4.1, settings/audio helpers and Qt/QML modules are verified.
+- **Space cleanup:** after a full installation, `system/cleanup.sh` removes
+  no-longer-needed residual build outputs, package-manager caches and
+  auto-installed build-only dependencies while keeping runtime/app packages,
+  kernel modules/extras and live user settings.
+- **Status bar customisation:** new Settings → **Status bar** category with
+  independent **Show battery percentage** and **Show volume indicator**
+  toggle switches. Both default to on, persist in `Vixen/vixen-shell`, and
+  update the shell status bar live.
+- **Settings UI polish:** flat button/shortcut and wireless scan rows without
+  card backgrounds, thin grey dividers between scan entries (dark grey in the
+  white/light theme), and a thin accent divider between the Wi-Fi and
+  Bluetooth toggles; card backgrounds remain only for Background shade and
+  Screen timeout choices. About now labels the shell version as **Interface**.
 
 New in 1.5:
 - **Home organize mode:** long-press a Home shortcut to enter reorder mode with
@@ -56,7 +86,12 @@ New in 1.5:
   work as before.
 - **Settings controls:** new Home / Apps screen with shortcut count, manage-apps
   and install-apps entries, plus Debug toggles for the Apps screen and dummy
-  apps (both off by default).
+  apps (both off by default). A **Status bar** category toggles the status-bar
+  battery percentage and volume indicator independently (both on by default,
+  persisted in `Vixen/vixen-shell`). Settings buttons/shortcuts use flat rows
+  and list entries with thin grey dividers and an accent divider between the
+  Wi-Fi and Bluetooth toggles; only the Background shade and Screen timeout
+  choices keep card backgrounds.
 
 Included from 1.4.4:
 - Lockscreen status row under the date (left-aligned): Wi-Fi, Bluetooth and an
@@ -206,7 +241,7 @@ stay in one tree with no device-only fork.
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.5`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.5.1`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
@@ -220,7 +255,9 @@ stay in one tree with no device-only fork.
 | `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
 | `apps/` | Note about the bundled apps and optional additional drop-ins. |
 | `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
-| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`. |
+| `system/` | Target session/helper scripts, boot-splash raw generator and uninstall helper installed by `install.sh`. |
+| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`; on target hardware prompts to run manually or install as primary interface. |
+| `install.sh` | Full installation / revert / status / Wayland+GPU check script for target hardware. |
 
 ## Building
 
@@ -267,6 +304,83 @@ dist/<arch>/share/vixen/        staged runtime assets (shell.qml, qml/, icons/, 
 
 `--clean` removes previous `build/<arch>` and `dist/<arch>` first;
 `--arch host` selects `x86_64` or `aarch64` from `uname -m`.
+
+### On-device build and primary-interface install
+
+On target hardware the same repository can be cloned and built natively:
+
+```sh
+git clone <repository-url> vixen-shell
+cd vixen-shell
+./build.sh
+```
+
+On a Linux device `./build.sh` builds natively with the system Qt 6
+libraries. `system/deps.sh` detects the distribution package manager
+(`apk` on Alpine/postmarketOS, `apt-get` on Debian/Ubuntu, `pacman` on
+Arch/EndeavourOS/Manjaro, plus `dnf`/`zypper`/`xbps-install`) and maps the
+required build and runtime packages for that distro. Missing packages
+(`g++`, Qt 6 base/declarative, GStreamer, TagLib, Qt 6 runtime/QML modules,
+PipeWire, ALSA, BlueZ, GTK/WebKit/Python helpers) are installed automatically
+with retries (using `sudo` when not root). After a successful device build it
+asks:
+
+```text
+What would you like to do next?
+  1) Compile and run manually (no system changes)
+  2) Install Vixen as the primary interface (full installation)
+```
+
+Option 1 leaves `dist/<arch>/` ready to run inside an active Wayland session
+with `dist/aarch64/bin/vixen-shell`. Option 2 runs `./install.sh --install`,
+shows the full-installation disclaimer and asks for confirmation, then:
+
+- checks runtime dependencies and automatically installs any missing packages
+  using the detected distro package manager;
+- checks Wayland compatibility and GPU acceleration (Qt Wayland platform
+  plugin + QtWayland Compositor QML + active Wayland session, Mali/libhybris
+  EGL or DRM render node with EGL/GLES); if nothing is detected it warns and
+  asks whether to continue anyway;
+- installs the runtime to `/opt/vixen-qt`, the session/helper scripts under
+  `/usr/local` and `/etc/local.d`, the Vixen tty1 startup hook, and the boot
+  splash/logo assets under `/opt/vixen-qt/boot` (raw framebuffer variants are
+  generated from the PNGs);
+- detects and disables the current desktop's tty1 autostart profile
+  (XFCE/Plasma/GNOME/Sway/Hyprland/Weston/etc., any `/etc/profile.d` script
+  launching a desktop on `/dev/tty1`), recording disabled/dormant profiles so
+  the exact default desktop environment can be restored;
+- backs up replaced system files and profile scripts under
+  `/var/lib/vixen-install`;
+- after installation, cleans up residual files that are no longer needed to
+  free space: `build/<arch>` / `dist/<arch>` build outputs from the source
+  tree, package-manager caches, and build-only dependencies that were
+  auto-installed for compilation (runtime and bundled-app packages are kept).
+
+The bootloader, boot partition images and preloader are never modified. After
+installation, reboot to start Vixen. Existing Vixen user settings under
+`/root/.config/Vixen` are preserved.
+
+`./install.sh --install` can also be run directly (it builds first if needed);
+`./install.sh --from-build` installs an existing `dist/` tree; `--dry-run`
+runs checks/prompts without changing files; `--check` prints only the
+Wayland/GPU compatibility result; `--status` shows install/default-desktop
+state.
+
+To reverse the installation and return to the default desktop environment:
+
+- Settings → Debug → **Restore default desktop** (two-step confirmation: the
+  second warning explains that all Vixen data will be permanently deleted),
+  or
+- `./install.sh --uninstall --reboot` / `/usr/local/sbin/vixen-uninstall --reboot`.
+
+The uninstaller re-enables the recorded default desktop tty1 profile (including
+dormant `*.sh.disabled` profiles), restores replaced platform files from
+backup, and removes everything Vixen added: `/opt/vixen-qt`, Vixen helper
+scripts and local.d hooks (including any legacy/pre-existing Vixen copies that
+are no longer needed), auto-installed packages, and all Vixen configs, caches,
+wallpapers, notes, logs, runtime markers and temporary files. Pre-existing
+system helpers such as tty1 autologin and platform local.d scripts (backlight,
+console blanking, SD automount, Mali mounts) are kept.
 
 ### AArch64 / YMP-A1 cross build
 

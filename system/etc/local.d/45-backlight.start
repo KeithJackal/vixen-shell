@@ -1,0 +1,9 @@
+#!/bin/sh
+# Set LCD backlight brightness on the leds-mt65xx driver.
+# The MTK driver exposes both LED-class and backlight-class nodes with
+# separate caches; write both so the hardware PWM is definitely enabled.
+for bl in /sys/class/leds/lcd-backlight/brightness /sys/class/backlight/lcd-backlight/brightness; do
+	if [ -w "$bl" ]; then
+		echo 128 > "$bl"
+	fi
+done

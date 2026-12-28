@@ -216,8 +216,22 @@ list/grid, sorting, search, multi-select and file operations).
 
 ## 5. Settings app (`vixen-settings` / `settings.qml`)
 
-Sections: Wireless, Display, Battery, Theme (with Wallpaper), About and a
-separate Debug submenu.
+Sections: Wireless, Display, Status bar, Battery, Theme (with Wallpaper), About
+and a separate Debug submenu.
+
+Status bar settings: **Show battery percentage** and **Show volume indicator**
+toggles persist in QSettings `Vixen/vixen-shell` keys
+`statusBarBatteryPercentage` and `statusBarVolumeIndicator` (both default true)
+and call shell D-Bus `RefreshStatusBar`; `VixenSystem` reloads the keys on config
+changes and exposes them to `shell.qml`. Hiding battery percentage keeps the
+battery icon/fill and charging bolt; hiding the volume indicator removes both
+the volume icon and level from the left status group.
+
+Visual style: Settings buttons and action rows are flat (no card background);
+wireless scan entries are flat rows with thin grey dividers (dark grey in light
+theme), and the Wi-Fi/Bluetooth toggle boundary uses a thin accent divider.
+Background shade swatches and screen-timeout buttons intentionally keep their
+card backgrounds.
 
 ### Backend (`settingsbackend.h/.cpp`)
 
@@ -225,7 +239,8 @@ separate Debug submenu.
   (`/org/vixen/Shell`): `SetBrightness(i 5..100)`, `SetIdleTimeout(i 0..3600,
   0=Never)`, `SetWifiEnabled(b)`, `SetBluetoothEnabled(b)`, plus `RefreshDebug`
   and `Reboot` for the Debug submenu. Shell's VixenSystem remains the single
-  owner of brightness, idle timer, radio and reboot state.
+  owner of brightness, idle timer, radio and reboot state. `RefreshStatusBar`
+  reloads status-bar visibility preferences.
 - App control D-Bus `org.vixen.App.settings` at `/org/vixen/App`:
   `BackMode`/`CanGoBack` return 1/true while the Debug submenu page is open,
   and `GoBack` emits `debugPageBackRequested` (queued) so hardware/status-bar
@@ -251,7 +266,7 @@ separate Debug submenu.
   properties): OS from `/etc/os-release` (`PRETTY_NAME`) plus
   `/proc/sys/kernel/osrelease` and kernel build number from `/proc/version`
   (`Vixen edge · 3.18.119+ #22`); custom shell name/version from
-  `shell-identity.h` (`Vixen 1.5`). Target hardware uses
+  `shell-identity.h` (`Vixen 1.5.1`). Target hardware uses
   `/sys/class/graphics/fb0/modes` for resolution and measures refresh once with
   `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); generic
   desktops fall back to `QScreen` geometry × devicePixelRatio, then
@@ -406,12 +421,14 @@ separate Debug submenu.
     stays readable in every mode. Light mode switches all apps to bright
     accented backgrounds/elements with dark text.
   - About: section header (30 px title + accent divider) above Debug with
-    InfoCell rows: OS (`aboutOsName · aboutOsVersion`), Custom shell
-    (`Vixen 1.5`), Resolution, Refresh rate, Internal storage, External
+    InfoCell rows: OS (`aboutOsName · aboutOsVersion`), Interface
+    (`Vixen 1.5.1`), Resolution, Refresh rate, Internal storage, External
     storage (SD card), CPU, GPU.
   - Debug: a separate full-page submenu opened from the bottom "Debug"
     section ("Debug tools" card). The submenu has its own header (title + Back
-    button) and palette-styled 4 px cards: Show boot/kernel logs (persistent),
+    button) and palette-styled 4 px cards: Restore default desktop (confirmed;
+    uninstalls Vixen boot integration and reboots into the recorded default
+    desktop), Show boot/kernel logs (persistent),
     Enable small cores, Force max brightness, Force max clockspeed, Disable USB
     data, Disable USB data and charging, Disable USB networking (MTP only),
     plus action rows for Soft reboot shell, Exit custom shell and enter XFCE

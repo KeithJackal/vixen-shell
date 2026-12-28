@@ -1,0 +1,19 @@
+#!/bin/sh
+# Load the MT6755 SPM PCM firmware after /vendor (firmware_class.path) is
+# mounted so the SoC can enter deep idle instead of staying in WFI only.
+i=0
+while [ ! -e /dev/spm ] && [ "$i" -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+[ -e /dev/spm ] || exit 0
+for try in 1 2 3 4 5; do
+    : < /dev/spm
+    sleep 0.2
+    if [ -r /sys/kernel/debug/spm/firmware ] && \
+       grep -q "version =" /sys/kernel/debug/spm/firmware 2>/dev/null; then
+        break
+    fi
+    sleep 1
+done
+exit 0

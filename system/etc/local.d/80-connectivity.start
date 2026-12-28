@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start MT6755 CONNSYS/WMT daemons only when a persisted radio preference is
+# enabled; with WiFi and Bluetooth both off CONNSYS stays powered down.
+/usr/local/sbin/vixen-connectivity boot
+exit 0

@@ -1,0 +1,189 @@
+#!/bin/sh
+# Revert the Vixen full installation created by install.sh.
+# Restores the desktop tty1 autostart profile(s), restores backed-up system
+# helpers and removes Vixen-installed runtime files. Never touches the
+# bootloader, boot partition images or preloader.
+set -eu
+
+STATE=/var/lib/vixen-install
+REBOOT=0
+for arg in "$@"; do
+    case "$arg" in
+        --reboot) REBOOT=1 ;;
+        -h|--help)
+            echo "usage: $0 [--reboot]"
+            exit 0
+            ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
+log() { echo "[vixen-uninstall] $*"; }
+
+if [ ! -d "$STATE" ]; then
+    echo "No Vixen installation state found at $STATE." >&2
+    exit 1
+fi
+
+# 1. Remove the Vixen tty1 startup hook and restore default desktop startup.
+rm -f /etc/profile.d/99-vixen-qt-tty1.sh
+
+if [ -f "$STATE/relocated-profiles.txt" ]; then
+    while IFS= read -r base; do
+        [ -n "$base" ] || continue
+        disabled="/etc/profile.d/$base.vixen-disabled"
+        if [ -e "$disabled" ]; then
+            mv -f "$disabled" "/etc/profile.d/$base"
+            log "restored /etc/profile.d/$base"
+        elif [ -f "$STATE/backups/etc/profile.d/$base" ]; then
+            cp -a "$STATE/backups/etc/profile.d/$base" "/etc/profile.d/$base"
+            log "restored /etc/profile.d/$base from backup"
+        fi
+    done < "$STATE/relocated-profiles.txt"
+fi
+
+# If there is still no active non-Vixen tty1 desktop profile, re-enable a
+# dormant one recorded at install time (e.g. a *.sh.disabled profile).
+has_active_desktop() {
+    for f in /etc/profile.d/*.sh; do
+        [ -f "$f" ] || continue
+        case "$f" in
+            *99-vixen-qt-tty1.sh) continue ;;
+        esac
+        if grep -q '/dev/tty1' "$f" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+if ! has_active_desktop && [ -f "$STATE/dormant-profiles.txt" ]; then
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "$f" in
+            *.disabled)
+                orig="${f%.disabled}"
+                if [ -e "$f" ] && [ ! -e "$orig" ]; then
+                    mv -f "$f" "$orig"
+                    log "enabled default desktop profile $orig"
+                    break
+                fi
+                ;;
+        esac
+    done < "$STATE/dormant-profiles.txt"
+fi
+
+# 2. Restore files that existed before installation (or remove newly added
+#    platform hooks such as /etc/local.d scripts and /etc/runlevels symlinks).
+if [ -f "$STATE/restore-files.txt" ]; then
+    while IFS='|' read -r target backup; do
+        [ -n "$target" ] || continue
+        if [ -n "$backup" ] && [ "$backup" != "-" ] && [ -f "$STATE/backups$backup" ]; then
+            mkdir -p "$(dirname "$target")"
+            cp -a "$STATE/backups$backup" "$target"
+            log "restored $target"
+        else
+            rm -f "$target"
+            log "removed $target"
+        fi
+    done < "$STATE/restore-files.txt"
+fi
+
+# 3. Remove Vixen-owned runtime and helper files.
+if [ -f "$STATE/owned-files.txt" ]; then
+    sort -u "$STATE/owned-files.txt" | while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        rm -f "$f"
+    done
+    log "removed installed Vixen runtime and helper files"
+fi
+
+# 4. Remove Vixen-specific helpers and local.d hooks even if they existed
+#    before this installation (e.g. an older manual Vixen integration). These
+#    are residual Vixen files and must not survive uninstall. Platform helpers
+#    restored above (backlight, console-noblank, sd-automount, mali) are kept,
+#    as is /usr/local/sbin/autologin-root when it pre-existed.
+rm -f /usr/local/sbin/start-vixen-qt \
+      /usr/local/sbin/start-vixen-qt-session \
+      /usr/local/sbin/vixen-session-supervisor \
+      /usr/local/sbin/vixen-debugctl \
+      /usr/local/sbin/vixen-power-policy \
+      /usr/local/sbin/vixen-suspend \
+      /usr/local/sbin/vixen-connectivity \
+      /usr/local/bin/headphone-daemon \
+      /usr/local/bin/vixen-bt-daemon \
+      /usr/local/bin/vixen-mtp \
+      /usr/local/bin/vixen-wmt-daemon \
+      /usr/local/bin/volume-osd \
+      /usr/local/bin/volume-step \
+      /etc/local.d/65-vixen-media-keys.start \
+      /etc/local.d/71-vixen-spm-firmware.start \
+      /etc/local.d/80-connectivity.start \
+      /etc/local.d/80-connectivity.stop \
+      /etc/local.d/81-vixen-bt.start \
+      /etc/local.d/81-vixen-bt.stop \
+      /etc/local.d/82-bluez.start \
+      /etc/local.d/82-bluez.stop
+# Remove the complete runtime directory (including extras such as kernel
+# modules, test assets and source copies) and any auto-installed packages.
+rm -rf /opt/vixen-qt
+log "removed /opt/vixen-qt and Vixen helper scripts/hooks"
+
+if [ -x /usr/local/sbin/vixen-cleanup ]; then
+    /usr/local/sbin/vixen-cleanup --all || log "package cleanup reported warnings"
+fi
+rm -f /usr/local/sbin/vixen-cleanup
+
+# Stop lingering Vixen helper loops before deleting their logs; some reopen
+# their log file by path for every line and would recreate *_vixen*.log after
+# the cleanup sweep below.
+for pat in \
+    /usr/local/sbin/vixen-suspend \
+    /usr/local/sbin/vixen-power-policy \
+    /usr/local/sbin/vixen-connectivity \
+    /usr/local/bin/headphone-daemon \
+    /usr/local/bin/vixen-bt-daemon \
+    /usr/local/bin/vixen-mtp \
+    /usr/local/bin/vixen-wmt-daemon \
+    /usr/local/bin/volume-osd \
+    /usr/local/bin/volume-step; do
+    pkill -f "$pat" 2>/dev/null || true
+done
+sleep 0.3
+
+# Remove Vixen user configs, caches, logs, runtime markers and temporary files.
+for home in /root "${HOME:-/root}"; do
+    [ -n "$home" ] || continue
+    rm -rf "$home/.config/Vixen" "$home/.cache/Vixen" \
+           "$home/.local/share/vixen-browser.py" "$home/.local/share/Vixen"
+    for cache in "$home"/.cache/vixen-*; do
+        [ -e "$cache" ] && rm -rf "$cache"
+    done
+done
+for f in /var/log/vixen-*; do
+    [ -e "$f" ] && rm -rf "$f"
+done
+for f in /run/vixen-*; do
+    [ -e "$f" ] && rm -rf "$f"
+done
+for f in /run/user/*/wayland-vixen /run/user/*/wayland-vixen.lock \
+         /tmp/vixen-* /tmp/volume-osd-fifo; do
+    [ -e "$f" ] && rm -rf "$f"
+done
+
+rm -rf "$STATE" /var/lib/vixen-deps
+log "removed Vixen configs, caches, logs and residual files"
+log "installation state removed"
+
+if [ "$REBOOT" -eq 1 ]; then
+    : > /run/vixen-qt-session-stop
+    sync
+    sleep 0.4
+    /usr/sbin/reboot
+else
+    echo "Vixen integration removed. Reboot to start the default desktop."
+fi
+
+# Remove helper scripts last (the running shell keeps its open script fd).
+rm -f /usr/local/sbin/vixen-uninstall /usr/local/sbin/vixen-cleanup
+exit 0

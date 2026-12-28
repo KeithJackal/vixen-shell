@@ -1,0 +1,4 @@
+#!/bin/sh
+# Start the MT6755 Bluetooth HCI bridge daemon only when enabled.
+/usr/local/sbin/vixen-connectivity bt-on-if-enabled
+exit 0

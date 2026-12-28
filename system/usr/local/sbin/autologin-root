@@ -1,0 +1,4 @@
+#!/bin/sh
+# Auto-login root on the physical console (no keyboard required).
+export TERM=linux
+exec /bin/login -f root

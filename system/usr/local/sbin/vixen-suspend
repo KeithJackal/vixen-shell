@@ -1,0 +1,41 @@
+#!/bin/sh
+# Battery-only screen-off system suspend loop.
+#
+# Started by vixen-power-policy on screen-off and stopped by the screen-on
+# helper (via /run/vixen-suspend.stop). While the screen is off and no USB
+# supply is attached, put the SoC into suspend-to-RAM with `echo mem >
+# /sys/power/state`. Spurious wakeups (RTC/battery/PMIC) resume here, wait a
+# short grace period so the shell can process a real power-key wake and stop
+# this loop, and otherwise suspend again. With USB attached we stay awake so
+# charging/RNDIS debugging keeps working.
+
+STOP=/run/vixen-suspend.stop
+LOG=/var/log/vixen-suspend.log
+SAVED=/run/vixen-qt-backlight-saved
+
+log() {
+    echo "$(date -Iseconds) $*" >> "$LOG"
+}
+
+log "suspend loop starting"
+while [ ! -e "$STOP" ]; do
+    # Shell clears the saved-backlight marker on screen-on; treat that as a
+    # definitive stop signal as well.
+    if [ ! -e "$SAVED" ]; then
+        log "screen-on marker gone; exiting"
+        break
+    fi
+    usb=$(cat /sys/class/power_supply/usb/online 2>/dev/null)
+    if [ "$usb" = "1" ]; then
+        sleep 2
+        continue
+    fi
+    log "suspending (usb=$usb)"
+    echo mem > /sys/power/state
+    rc=$?
+    log "resumed rc=$rc"
+    # Allow the shell to process a power-key wake, set its lock screen and
+    # write /run/vixen-suspend.stop before considering another suspend.
+    sleep 1.5 2>/dev/null || sleep 2
+done
+log "suspend loop exiting"

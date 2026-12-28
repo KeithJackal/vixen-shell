@@ -1,0 +1,180 @@
+#!/bin/sh
+# On-demand power control for the MT6755 CONNSYS (WMT/WiFi/BT) daemons.
+# Nothing is started or powered up unless the persisted Vixen preference asks
+# for it, so WiFi+BT disabled leaves CONNSYS completely powered down at boot.
+
+CONF=/root/.config/Vixen/vixen-shell.conf
+WMT_PID=/run/vixen-wmt.pid
+BT_PID=/run/vixen-bt.pid
+WMT_BIN=/usr/local/bin/vixen-wmt-daemon
+BT_BIN=/usr/local/bin/vixen-bt-daemon
+WIFI_DEV=/dev/wmtWifi
+
+pref_enabled() {
+    key="$1"
+    if [ ! -r "$CONF" ]; then
+        echo false
+        return 0
+    fi
+    awk -v key="$key" '
+        BEGIN { key = tolower(key) }
+        /^[ \t]*\[/ {
+            section = tolower($0)
+            gsub(/^[ \t]+|[ \t]+$/, "", section)
+            next
+        }
+        section == "[general]" && index($0, "=") > 0 {
+            line = $0
+            sub(/\r$/, "", line)
+            i = index(line, "=")
+            k = tolower(substr(line, 1, i - 1))
+            v = tolower(substr(line, i + 1))
+            gsub(/^[ \t]+|[ \t]+$/, "", k)
+            gsub(/^[ \t]+|[ \t]+$/, "", v)
+            if (k == key) {
+                print (v == "true" || v == "1" || v == "yes" || v == "on") ? "true" : "false"
+                found = 1
+                exit
+            }
+        }
+        END { if (!found) print "false" }
+    ' "$CONF"
+}
+
+pid_alive() {
+    [ -f "$1" ] || return 1
+    pid=$(cat "$1" 2>/dev/null)
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null
+}
+
+start_wmt() {
+    pid_alive "$WMT_PID" && return 0
+    mkdir -p /var/log /run
+    start-stop-daemon --start --background --make-pidfile \
+        --pidfile "$WMT_PID" --exec "$WMT_BIN" \
+        -1 /var/log/vixen-wmt.log -2 /var/log/vixen-wmt.log
+}
+
+start_bt() {
+    pid_alive "$BT_PID" && return 0
+    mkdir -p /var/log /run
+    start-stop-daemon --start --background --make-pidfile \
+        --pidfile "$BT_PID" --exec "$BT_BIN" \
+        -1 /var/log/vixen-bt.log -2 /var/log/vixen-bt.log
+}
+
+stop_pidfile() {
+    if pid_alive "$1"; then
+        start-stop-daemon --stop --pidfile "$1" --retry TERM/2/KILL/1 >/dev/null 2>&1 || true
+    fi
+    rm -f "$1"
+}
+
+stop_bt() {
+    stop_pidfile "$BT_PID"
+}
+
+stop_wmt() {
+    stop_pidfile "$WMT_PID"
+}
+
+wifi_power_off() {
+    if [ -e "$WIFI_DEV" ]; then
+        printf '0' > "$WIFI_DEV" 2>/dev/null || true
+    fi
+}
+
+wait_path() {
+    path="$1"
+    tries="${2:-50}"
+    i=0
+    while [ "$i" -lt "$tries" ]; do
+        [ -e "$path" ] && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    return 1
+}
+
+case "${1:-}" in
+boot)
+    w=$(pref_enabled wifiEnabled)
+    b=$(pref_enabled bluetoothEnabled)
+    if [ "$w" = "true" ] || [ "$b" = "true" ]; then
+        start_wmt
+    else
+        stop_bt
+        wifi_power_off
+        stop_wmt
+    fi
+    if [ "$b" = "true" ]; then
+        start_bt
+    fi
+    ;;
+bt-on-if-enabled)
+    if [ "$(pref_enabled bluetoothEnabled)" = "true" ]; then
+        start_wmt
+        start_bt
+    fi
+    ;;
+wifi)
+    case "${2:-}" in
+    on)
+        was_running=0
+        pid_alive "$WMT_PID" && was_running=1
+        start_wmt
+        if [ "$was_running" = "1" ]; then
+            pid=$(cat "$WMT_PID" 2>/dev/null)
+            [ -n "$pid" ] && kill -USR1 "$pid" 2>/dev/null || true
+        fi
+        wait_path /sys/class/net/wlan0 80 || true
+        ;;
+    off)
+        wifi_power_off
+        if [ "$(pref_enabled bluetoothEnabled)" != "true" ] && ! pid_alive "$BT_PID"; then
+            stop_wmt
+        fi
+        ;;
+    *)
+        echo "usage: $0 wifi on|off" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+bt)
+    case "${2:-}" in
+    on)
+        start_wmt
+        start_bt
+        wait_path /sys/class/bluetooth/hci0 60 || true
+        ;;
+    off)
+        stop_bt
+        if [ "$(pref_enabled wifiEnabled)" != "true" ]; then
+            wifi_power_off
+            stop_wmt
+        fi
+        ;;
+    *)
+        echo "usage: $0 bt on|off" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+stop)
+    stop_bt
+    wifi_power_off
+    stop_wmt
+    ;;
+status)
+    printf 'wmt=%s bt=%s wifi=%s bt_pref=%s\n' \
+        "$(pid_alive "$WMT_PID" && echo running || echo stopped)" \
+        "$(pid_alive "$BT_PID" && echo running || echo stopped)" \
+        "$(pref_enabled wifiEnabled)" "$(pref_enabled bluetoothEnabled)"
+    ;;
+*)
+    echo "usage: $0 boot|wifi on|off|bt on|off|stop|status" >&2
+    exit 2
+    ;;
+esac

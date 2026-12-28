@@ -1,0 +1,5 @@
+#!/bin/sh
+# Load the out-of-tree driver for the YMP-A1 playback buttons (EINT GPIO keys).
+if [ ! -e /sys/module/vixen_media_keys ] && [ -f /opt/vixen-qt/vixen_media_keys.ko ]; then
+    /sbin/insmod /opt/vixen-qt/vixen_media_keys.ko
+fi

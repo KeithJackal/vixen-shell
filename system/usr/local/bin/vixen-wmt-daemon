@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Vixen MT6755 WMT/CONSYS bootstrap and patch daemon.
+
+Initialises the built-in MTK CONNSYS connectivity driver via /dev/wmtdetect,
+configures BTIF HIF mode on /dev/stpwmt, answers the kernel WMT command
+channel (srh_patch etc.) with ROM patch metadata from /vendor/firmware, and
+powers up WiFi through /dev/wmtWifi.
+"""
+import errno
+import fcntl
+import os
+import select
+import signal
+import struct
+import sys
+import threading
+import time
+
+WM_DETECT = "/dev/wmtdetect"
+WM_DEV = "/dev/stpwmt"
+WIFI_DEV = "/dev/wmtWifi"
+FW_DIR = "/vendor/firmware"
+SHELL_CONF = "/root/.config/Vixen/vixen-shell.conf"
+
+COMBO_IOCTL_SET_CHIP_ID = 0x40047701
+COMBO_IOCTL_DO_MODULE_INIT = 0x80047704
+COMBO_IOCTL_GET_SOC_CHIP_ID = 0x80047703
+
+WMT_IOCTL_SET_STP_MODE = 0x4004a005
+WMT_IOCTL_GET_CHIP_INFO = 0x8004a00c
+WMT_IOCTL_SET_PATCH_NUM = 0x4004a00e
+WMT_IOCTL_SET_PATCH_INFO = 0x4008a00f
+
+STP_BTIF_FULL = 0x03
+WMT_FM_COMM = 2
+STP_MODE_BTIF_FMCOMM = STP_BTIF_FULL | (WMT_FM_COMM << 4)
+
+CHIP_ID_6755 = 0x6755
+
+WIFI_REQUEST = threading.Event()
+
+
+def log(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+def ioret(fd, req, arg=0):
+    try:
+        return fcntl.ioctl(fd, req, arg)
+    except OSError as exc:
+        log("ioctl 0x%x(0x%x) failed: %s" % (req, arg, exc))
+        return -exc.errno
+
+
+def wait_path(path, timeout=None):
+    started = time.monotonic()
+    while not os.path.exists(path):
+        if timeout is not None and time.monotonic() - started > timeout:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def module_init_once():
+    if not wait_path(WM_DETECT):
+        log("missing %s" % WM_DETECT)
+        return False
+    if os.path.exists(WM_DEV) and os.path.exists(WIFI_DEV):
+        log("WMT devices already present; skipping module init")
+        return True
+    fd = os.open(WM_DETECT, os.O_RDWR)
+    try:
+        soc = ioret(fd, COMBO_IOCTL_GET_SOC_CHIP_ID)
+        log("soc chip id: 0x%x" % (soc & 0xffffffff))
+        if soc < 0:
+            return False
+        chip = CHIP_ID_6755
+        r = ioret(fd, COMBO_IOCTL_SET_CHIP_ID, chip)
+        log("SET_CHIP_ID(0x%x) -> %d" % (chip, r))
+        # The combined init return includes disabled GPS/FM/ANT stubs, so a
+        # negative return is not fatal; verify the devices below instead.
+        try:
+            fcntl.ioctl(fd, COMBO_IOCTL_DO_MODULE_INIT, chip)
+            log("DO_MODULE_INIT(0x%x) -> 0" % chip)
+        except OSError as exc:
+            log("DO_MODULE_INIT(0x%x) returned %s (checking devices)" % (chip, exc))
+    finally:
+        os.close(fd)
+    ok = wait_path(WM_DEV, 5.0) and wait_path(WIFI_DEV, 5.0)
+    if ok:
+        log("WMT module init complete")
+    return ok
+
+
+def scan_patches(fd):
+    fw_ver = ioret(fd, WMT_IOCTL_GET_CHIP_INFO, 2)
+    log("kernel fw version: 0x%x" % (fw_ver & 0xffffffff))
+    if fw_ver < 0:
+        fw_ver = None
+    patches = []
+    try:
+        names = sorted(os.listdir(FW_DIR))
+    except OSError as exc:
+        log("cannot list %s: %s" % (FW_DIR, exc))
+        return []
+    for name in names:
+        if not name.startswith("ROMv2_lm_patch"):
+            continue
+        path = os.path.join(FW_DIR, name)
+        try:
+            with open(path, "rb") as fh:
+                hdr = fh.read(28)
+        except OSError:
+            continue
+        if len(hdr) < 28:
+            continue
+        sw_ver = (hdr[22] << 8) | hdr[23]
+        if fw_ver is not None and ((sw_ver ^ fw_ver) & 0xff) != 0:
+            log("skip %s sw_ver=0x%x (fw_ver=0x%x)" % (name, sw_ver, fw_ver))
+            continue
+        vb = hdr[24:28]
+        patch_num = (vb[0] >> 4) & 0xf
+        seq = vb[0] & 0xf
+        addr = bytes((0, vb[1], vb[2], vb[3]))
+        patches.append((seq, patch_num, addr, path))
+        log("patch %s seq=%d num=%d addr=%s sw_ver=0x%04x" %
+            (name, seq, patch_num, addr.hex(), sw_ver))
+    return patches
+
+
+def handle_srh_patch(fd):
+    patches = scan_patches(fd)
+    if not patches:
+        log("no usable patches found")
+        return False
+    patch_num = patches[0][1]
+    for p in patches:
+        if p[1] != patch_num:
+            log("inconsistent patch_num: %d vs %d" % (patch_num, p[1]))
+    r = ioret(fd, WMT_IOCTL_SET_PATCH_NUM, patch_num)
+    log("SET_PATCH_NUM(%d) -> %d" % (patch_num, r))
+    if r < 0:
+        return False
+    ok = True
+    for seq, _num, addr, path in sorted(patches):
+        buf = bytearray(struct.pack("<I4s256s", seq, addr, path.encode()))
+        r = fcntl.ioctl(fd, WMT_IOCTL_SET_PATCH_INFO, buf, True)
+        log("SET_PATCH_INFO(seq=%d %s) -> %d" % (seq, path, r))
+        if r < 0:
+            ok = False
+    return ok
+
+
+def saved_wifi_pref():
+    """Return persisted wifiEnabled preference (True/False) or None if unset."""
+    try:
+        in_general = False
+        with open(SHELL_CONF, "r") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith(("#", ";")):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    in_general = line[1:-1].strip().lower() == "general"
+                    continue
+                if in_general and "=" in line:
+                    key, value = line.split("=", 1)
+                    if key.strip().lower() == "wifienabled":
+                        return value.strip().lower() in ("true", "1", "yes", "on")
+    except OSError:
+        pass
+    return None
+
+
+def enable_nm_wifi():
+    import subprocess
+    if saved_wifi_pref() is False:
+        log("saved Wi-Fi preference is off; keeping NetworkManager Wi-Fi disabled")
+        try:
+            r = subprocess.run(["nmcli", "radio", "wifi", "off"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, timeout=8)
+            log("nmcli radio wifi off: rc=%d %s" %
+                (r.returncode, (r.stdout + r.stderr).strip()))
+        except Exception as exc:
+            log("nmcli radio wifi off failed: %s" % exc)
+        return True
+    for attempt in range(1, 8):
+        try:
+            r = subprocess.run(["nmcli", "radio", "wifi", "on"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, timeout=8)
+            log("nmcli radio wifi on[%d]: rc=%d %s" %
+                (attempt, r.returncode, (r.stdout + r.stderr).strip()))
+        except Exception as exc:
+            log("nmcli radio wifi on failed: %s" % exc)
+        time.sleep(0.8)
+        try:
+            r = subprocess.run(["nmcli", "-t", "-f", "DEVICE,STATE", "device", "status"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, timeout=8)
+            for line in r.stdout.splitlines():
+                if line.startswith("wlan0:"):
+                    if "unavailable" not in line and "unmanaged" not in line:
+                        log("NetworkManager manages wlan0: %s" % line)
+                        return True
+        except Exception as exc:
+            log("nmcli device status failed: %s" % exc)
+    log("wlan0 did not become NetworkManager-managed")
+    return False
+
+
+def power_wifi():
+    if saved_wifi_pref() is False:
+        log("saved Wi-Fi preference is off; skipping WiFi power-up")
+        return False
+    time.sleep(0.25)
+    for attempt in range(1, 4):
+        try:
+            log("powering WiFi via %s (attempt %d)" % (WIFI_DEV, attempt))
+            fd = os.open(WIFI_DEV, os.O_WRONLY)
+            try:
+                n = os.write(fd, b"S")
+                log("wmtWifi write 'S' -> %d" % n)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            log("wmtWifi power attempt failed: %s" % exc)
+        for _ in range(60):
+            if os.path.isdir("/sys/class/net/wlan0"):
+                log("wlan0 interface is up")
+                enable_nm_wifi()
+                return True
+            time.sleep(0.1)
+        time.sleep(1.0)
+    log("wlan0 did not appear")
+    return False
+
+
+def main():
+    log("vixen-wmt-daemon starting")
+    signal.signal(signal.SIGUSR1, lambda _sig, _frame: WIFI_REQUEST.set())
+    if not module_init_once():
+        log("module init failed; exiting")
+        return 1
+    fd = os.open(WM_DEV, os.O_RDWR)
+    wifi_thread = None
+    try:
+        r = ioret(fd, WMT_IOCTL_SET_STP_MODE, STP_MODE_BTIF_FMCOMM)
+        log("SET_STP_MODE(0x%x) -> %d" % (STP_MODE_BTIF_FMCOMM, r))
+        if r < 0:
+            log("failed to set BTIF HIF mode")
+        if saved_wifi_pref() is not False:
+            WIFI_REQUEST.set()
+        log("entering WMT command loop")
+        while True:
+            if WIFI_REQUEST.is_set():
+                WIFI_REQUEST.clear()
+                if wifi_thread is None or not wifi_thread.is_alive():
+                    wifi_thread = threading.Thread(target=power_wifi, daemon=True)
+                    wifi_thread.start()
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if not ready:
+                continue
+            try:
+                data = os.read(fd, 256)
+            except OSError as exc:
+                if exc.errno == errno.EINTR:
+                    continue
+                log("read /dev/stpwmt failed: %s" % exc)
+                time.sleep(0.5)
+                continue
+            if not data:
+                continue
+            cmd = data.decode("utf-8", "replace").strip("\x00 \t\r\n")
+            log("WMT cmd: %r" % cmd)
+            ok = True
+            if cmd == "srh_patch":
+                ok = handle_srh_patch(fd)
+            try:
+                os.write(fd, b"ok" if ok else b"err")
+            except OSError as exc:
+                log("write response failed: %s" % exc)
+                if exc.errno == ENODEV:
+                    break
+    finally:
+        os.close(fd)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

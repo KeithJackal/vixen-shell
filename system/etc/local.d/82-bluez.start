@@ -1,0 +1,17 @@
+#!/bin/sh
+# Start the BlueZ management daemon after the vhci Bluetooth bridge is up.
+mkdir -p /var/log /run
+# RFCOMM/HFP/HSP support is built as an out-of-tree module against kernel #22
+# (CONFIG_BT_RFCOMM=m + RFCOMM_TTY=y) so BlueZ can register hands-free/headset
+# microphone profiles without replacing the boot kernel.
+if [ -f /opt/vixen-qt/rfcomm.ko ] && ! grep -q '^rfcomm ' /proc/modules; then
+    insmod /opt/vixen-qt/rfcomm.ko 2>/dev/null || true
+fi
+if [ -x /usr/lib/bluetooth/bluetoothd ]; then
+    start-stop-daemon --start --background --make-pidfile \
+        --pidfile /run/bluetoothd.pid \
+        --exec /usr/lib/bluetooth/bluetoothd \
+        -1 /var/log/bluetoothd.log -2 /var/log/bluetoothd.log \
+        -- -n
+fi
+exit 0

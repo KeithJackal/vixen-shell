@@ -47,6 +47,8 @@ class SettingsBackend : public QObject
     Q_PROPERTY(int brightness READ brightness NOTIFY brightnessChanged)
     Q_PROPERTY(int idleTimeoutSeconds READ idleTimeoutSeconds NOTIFY idleTimeoutChanged)
     Q_PROPERTY(int homeShortcutCount READ homeShortcutCount NOTIFY homeLayoutChanged)
+    Q_PROPERTY(bool statusBarBatteryPercentage READ statusBarBatteryPercentage NOTIFY statusBarSettingsChanged)
+    Q_PROPERTY(bool statusBarVolumeIndicator READ statusBarVolumeIndicator NOTIFY statusBarSettingsChanged)
     Q_PROPERTY(QVariantList hostApps READ hostApps NOTIFY hostAppsChanged)
     Q_PROPERTY(int batteryPercent READ batteryPercent NOTIFY batteryChanged)
     Q_PROPERTY(QString batteryStatus READ batteryStatus NOTIFY batteryChanged)
@@ -131,6 +133,8 @@ public:
     int brightness() const { return m_brightness; }
     int idleTimeoutSeconds() const { return m_idleTimeoutSeconds; }
     int homeShortcutCount() const { return m_homeShortcutCount; }
+    bool statusBarBatteryPercentage() const { return m_statusBarBatteryPercentage; }
+    bool statusBarVolumeIndicator() const { return m_statusBarVolumeIndicator; }
     QVariantList hostApps() const { return m_hostApps; }
     int batteryPercent() const { return m_batteryPercent; }
     QString batteryStatus() const { return m_batteryStatus; }
@@ -197,6 +201,8 @@ public:
     Q_INVOKABLE void setIdleTimeout(int seconds);
     Q_INVOKABLE void setHomeShortcutCount(int count);
     Q_INVOKABLE void resetHomeLayout();
+    Q_INVOKABLE void setStatusBarBatteryPercentage(bool enabled);
+    Q_INVOKABLE void setStatusBarVolumeIndicator(bool enabled);
     Q_INVOKABLE void showManageAppsPlaceholder();
     Q_INVOKABLE void showInstallAppsPlaceholder();
     Q_INVOKABLE void refreshHostApps();
@@ -234,6 +240,7 @@ public:
     Q_INVOKABLE void setDebugDummyApps(bool enabled);
     Q_INVOKABLE void setDebugDisableAppsScreen(bool enabled);
     Q_INVOKABLE void debugExitToXfce();
+    Q_INVOKABLE void debugRestoreDefaultDesktop();
     Q_INVOKABLE void debugSoftReboot();
     Q_INVOKABLE void debugReboot();
     Q_INVOKABLE void setDebugPageOpen(bool open);
@@ -252,6 +259,7 @@ signals:
     void brightnessChanged();
     void idleTimeoutChanged();
     void homeLayoutChanged();
+    void statusBarSettingsChanged();
     void hostAppsChanged();
     void batteryChanged();
     void themeChanged();
@@ -364,6 +372,8 @@ private:
     bool m_debugDummyApps = false;
     bool m_debugDisableAppsScreen = false;
     int m_homeShortcutCount = 6;
+    bool m_statusBarBatteryPercentage = true;
+    bool m_statusBarVolumeIndicator = true;
     QVariantList m_hostApps;
     bool m_debugPageOpen = false;
     QDBusVirtualObject *m_appControl = nullptr;

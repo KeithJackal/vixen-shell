@@ -1,0 +1,26 @@
+#!/bin/sh
+# Start the Vixen Qt/Wayland mobile session on tty1.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
+LOGDIR=/var/log
+
+mkdir -p /run
+
+# A poweroff/reboot requested from the shell sets this marker; avoid respawning
+# a new user session while the system is shutting down.
+if [ -e /run/vixen-qt-session-stop ]; then
+    sleep 60
+    exit 0
+fi
+
+rotate_log() {
+    [ -s "$1" ] && mv -f "$1" "$1.1" 2>/dev/null || true
+}
+rotate_log "$LOGDIR/vixen-qt-session.log"
+rotate_log "$LOGDIR/pipewire.log"
+rotate_log "$LOGDIR/wireplumber.log"
+rotate_log "$LOGDIR/pipewire-pulse.log"
+rotate_log "$LOGDIR/headphone-daemon.log"
+
+exec /usr/sbin/dbus-run-session -- /usr/local/sbin/start-vixen-qt-session \
+    >"$LOGDIR/vixen-qt-session.log" 2>&1

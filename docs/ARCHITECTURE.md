@@ -230,7 +230,7 @@ Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in
-`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.5"`,
+`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.5.1"`,
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 

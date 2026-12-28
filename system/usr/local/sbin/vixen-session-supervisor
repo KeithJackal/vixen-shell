@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+"""Small per-session supervisor for PipeWire/WirePlumber/headphone daemon.
+
+Started by start-vixen-qt-session inside the session D-Bus. Restarts daemons
+with backoff if they exit and rotates per-daemon logs at 512 KiB.
+"""
+import datetime
+import os
+import signal
+import subprocess
+import sys
+import time
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/run/user/0")
+SOCKET = os.path.join(RUNTIME, "pipewire-0")
+LOGDIR = "/var/log"
+STOPPING = False
+
+
+def log(message):
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print("[vixen-supervisor] %s %s" % (stamp, message), flush=True)
+
+
+def handle_signal(signum, frame):
+    global STOPPING
+    STOPPING = True
+
+
+signal.signal(signal.SIGTERM, handle_signal)
+signal.signal(signal.SIGINT, handle_signal)
+signal.signal(signal.SIGHUP, handle_signal)
+
+SPECS = {
+    "pipewire": (["/usr/bin/pipewire"], "pipewire.log", False),
+    "wireplumber": (["/usr/bin/wireplumber"], "wireplumber.log", True),
+    "pipewire-pulse": (["/usr/bin/pipewire-pulse"], "pipewire-pulse.log", True),
+    "headphone-daemon": (
+        ["/usr/bin/python3", "/usr/local/bin/headphone-daemon"],
+        "headphone-daemon.log",
+        False,
+    ),
+}
+
+
+def rotate_log(path):
+    try:
+        if os.path.getsize(path) > 512 * 1024:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+
+
+def spawn_daemon(name, cmd, log_name):
+    path = os.path.join(LOGDIR, log_name)
+    rotate_log(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        os.write(fd, ("=== starting %s at %s ===\n" % (name, stamp)).encode())
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=fd,
+            stderr=subprocess.STDOUT,
+        )
+    finally:
+        os.close(fd)
+    log("started %s pid=%d" % (name, proc.pid))
+    return proc
+
+
+def main():
+    procs = {}
+    started_at = {}
+    next_start = {}
+    backoff = {}
+    log("daemon supervisor starting (runtime=%s)" % RUNTIME)
+    while not STOPPING:
+        now = time.monotonic()
+        for name, proc in list(procs.items()):
+            rc = proc.poll()
+            if rc is None:
+                continue
+            runtime = now - started_at.get(name, now)
+            log("%s exited rc=%s after %.1fs" % (name, rc, runtime))
+            procs.pop(name, None)
+            started_at.pop(name, None)
+            if name == "pipewire":
+                for dep in ("wireplumber", "pipewire-pulse"):
+                    dep_proc = procs.pop(dep, None)
+                    if dep_proc is not None:
+                        if dep_proc.poll() is None:
+                            try:
+                                dep_proc.terminate()
+                            except OSError:
+                                pass
+                            try:
+                                dep_proc.wait(timeout=1.0)
+                            except Exception:
+                                try:
+                                    dep_proc.kill()
+                                except OSError:
+                                    pass
+                                try:
+                                    dep_proc.wait(timeout=1.0)
+                                except Exception:
+                                    pass
+                            log("%s stopped (pipewire exited)" % dep)
+                    started_at.pop(dep, None)
+                    next_start[dep] = time.monotonic() + 0.5
+                    backoff[dep] = 0.5
+            if runtime > 20.0:
+                delay = 0.5
+            else:
+                delay = min(backoff.get(name, 0.5) * 2.0, 10.0)
+            backoff[name] = delay
+            next_start[name] = time.monotonic() + delay
+
+        for name, (cmd, log_name, needs_socket) in SPECS.items():
+            if name in procs:
+                continue
+            if time.monotonic() < next_start.get(name, 0.0):
+                continue
+            if needs_socket and not os.path.exists(SOCKET):
+                continue
+            try:
+                procs[name] = spawn_daemon(name, cmd, log_name)
+                started_at[name] = time.monotonic()
+            except OSError as exc:
+                log("failed to start %s: %s" % (name, exc))
+                backoff[name] = min(backoff.get(name, 0.5) * 2.0, 10.0)
+                next_start[name] = time.monotonic() + backoff[name]
+
+        time.sleep(0.5)
+
+    log("stopping daemons")
+    for name, proc in procs.items():
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+    deadline = time.monotonic() + 3.0
+    for name, proc in procs.items():
+        while proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+    for proc in procs.values():
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+    log("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

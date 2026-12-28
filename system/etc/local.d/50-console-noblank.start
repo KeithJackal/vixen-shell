@@ -1,0 +1,6 @@
+#!/bin/sh
+# Disable kernel VT console blanking (default is 10 minutes).
+for tty in /dev/tty1 /dev/tty2 /dev/tty3 /dev/tty4 /dev/tty5 /dev/tty6; do
+	[ -c "$tty" ] || continue
+	printf '\033[9;0]' > "$tty" 2>/dev/null
+done

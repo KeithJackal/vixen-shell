@@ -115,7 +115,7 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
 Deploy binary `/opt/vixen-qt/apps/vixen-settings`, QML
 `/opt/vixen-qt/apps/settings.qml`, sources to `/opt/vixen-qt/src/settings/`.
 `shell-identity.h` (copy in `/opt/vixen-qt/src/` and per-app source dirs)
-defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.5"`; bump the
+defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.5.1"`; bump the
 version when changing the shell and redeploy both shell/Settings copies. The
 Debug submenu backend also registers `org.vixen.App.settings` on the session
 bus (via `SettingsControlObject` in `settingsbackend.cpp`), so the existing
@@ -331,6 +331,67 @@ transparent logos `/home/keith/vixen-logo-dark.svg` /
 **Never flash the bootloader (`lk`/`lk2`, `p18`/`p19`), preloader, `boot`
 (`p20`) or `para` (`p2`).** The eMMC layout is detailed in
 [ARCHITECTURE.md](ARCHITECTURE.md#boot-chain-and-emmc-layout).
+
+## On-device build and full installation (`install.sh`)
+
+The repository is self-contained for target installation. On an AArch64
+device clone the repository and run `./build.sh` (or `./install.sh`):
+
+- Native builds use the device's Qt 6 / GStreamer / TagLib development
+  packages. `system/deps.sh` detects the Linux distro package manager (`apk`
+  on Alpine/postmarketOS, `apt-get` on Debian/Ubuntu, `pacman` on
+  Arch/EndeavourOS/Manjaro, plus `dnf`/`zypper`/`xbps-install`), maps build and
+  runtime package names for that manager (including Debian t64/alternate
+  package names), and automatically installs any missing packages with retries
+  (using `sudo` when not root). Packages checked include `g++`, `pkgconf`,
+  Qt base/declarative dev + runtime/QML modules, GStreamer + plugins,
+  TagLib/libtag, PipeWire/WirePlumber, ALSA, BlueZ, D-Bus/elogind,
+  Python/PyGObject, GTK3 and WebKit2GTK. After compiling the bundled apps,
+  `build.sh` runs `system/deps.sh apps` to verify real app runtime pieces:
+  - Music: `gst-inspect-1.0` confirms `playbin`, an audio sink
+    (`pipewiresink`/`autoaudiosink`/`alsasink`) and MP3/FLAC/Vorbis/Opus/WAV
+    decoder/demuxer elements (`gstreamer-tools`, `gst-plugins-good`, etc.);
+  - Browser: `python3` imports PyGObject Gtk 3.0 + WebKit2 4.1;
+  - Settings/audio helpers: `nmcli`, `bluetoothctl`, `wpctl`, `amixer`;
+  - Files/Settings/Terminal/Notes: Qt Quick controls/effects/window,
+    QtVirtualKeyboard, QtWayland Compositor/XdgShell QML modules.
+  Missing packages are installed automatically; `install.sh` uses the same
+  `apps` check (or reports missing packages with `VIXEN_DEPS_DRY_RUN=1` during
+  `--dry-run`).
+- After compiling on device, `build.sh` prompts:
+  `1) Compile and run manually (no system changes)` or
+  `2) Install Vixen as the primary interface (full installation)`.
+- Full installation is performed by `install.sh --install`:
+  - prints a disclaimer and asks for confirmation;
+  - checks Wayland/GPU compatibility (Qt Wayland platform plugin + QtWayland
+    Compositor QML + active Wayland session, Mali/libhybris EGL or DRM render
+    node; GPU via Mali/libhybris EGL/GLES or DRM + EGL/GLES) and warns/asks
+    before continuing if missing;
+  - as root installs the runtime to `/opt/vixen-qt`, copies `system/` helper
+    and session scripts to `/usr/local` and `/etc/local.d`, installs
+    `/etc/profile.d/99-vixen-qt-tty1.sh`, disables existing default desktop
+    tty1 profile scripts (recording them so XFCE/Plasma/GNOME/Sway/Hyprland/
+    Weston/etc. can be restored), ensures tty1 autologin, and generates
+    `/opt/vixen-qt/boot/splash-*.raw` from the PNGs;
+  - backs up replaced files and profile scripts under
+    `/var/lib/vixen-install`;
+  - runs `system/cleanup.sh` after installation to remove residual files that
+    are no longer needed: `build/<arch>` / `dist/<arch>`, package-manager
+    caches, and auto-installed build-only dependencies (runtime/app packages
+    and live user configs are kept);
+  - never touches the bootloader, kernel, preloader or boot partition images.
+- `system/usr/local/sbin/vixen-uninstall [--reboot]` (or
+  `./install.sh --uninstall [--reboot]`) restores relocated/dormant desktop
+  profiles and backed-up platform helpers, removes Vixen runtime files,
+  Vixen helper scripts/local.d hooks (including legacy leftover copies),
+  auto-installed packages, and all Vixen configs/caches/wallpapers/notes/logs
+  and residual runtime files, then optionally reboots. Settings → Debug →
+  **Restore default desktop** runs the same path with reboot after a two-step
+  confirmation whose second warning states that all Vixen data is permanently
+  deleted.
+- `./install.sh --check` reports Wayland/GPU status; `./install.sh --status`
+  shows install and default-desktop profile state; `--dry-run` runs prompts
+  and checks without modifying files.
 
 ### Flashable ROM packages (`fastboot/` primary, `reflash/` fallback)
 

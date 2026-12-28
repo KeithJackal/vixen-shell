@@ -2938,6 +2938,8 @@ WaylandCompositor {
                     }
 
                     Row {
+                        id: volumeStatusRow
+                        visible: VixenSystem.statusBarVolumeIndicator
                         spacing: 10
 
                         Item {
@@ -3209,6 +3211,7 @@ WaylandCompositor {
 
                         Text {
                             id: batteryPercentText
+                            visible: VixenSystem.statusBarBatteryPercentage
                             anchors.horizontalCenter: batteryBody.horizontalCenter
                             anchors.verticalCenter: batteryBody.verticalCenter
                             anchors.verticalCenterOffset: 1

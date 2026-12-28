@@ -2,10 +2,16 @@
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
 running on the Vixen/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
-The custom Qt shell is **Vixen** (current version **1.5**, defined in
+The custom Qt shell is **Vixen** (current version **1.5.1**, defined in
 `/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
+
+**Vixen 1.5.1** adds automated multi-distro dependency installation for
+builds and bundled apps, the full target-hardware installer with Wayland/GPU
+checks, desktop reversion and complete uninstall cleanup, and Settings UI
+customization (Status bar toggles, flat cardless rows/dividers, and the
+Interface label).
 
 **Vixen 1.5** adds Home organize mode (long-press reorder, randomized shake,
 inline unpin confirmation, swipe-right removal), the shared header filter/sort
@@ -120,7 +126,7 @@ motion and device power/connectivity integration).
 - Seamless boot splash: recovery p1 initramfs hides kernel/console logs,
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
-  `Version 1.5` line right-aligned below it) to both framebuffer pages; the
+  `Version 1.5.1` line right-aligned below it) to both framebuffer pages; the
   shell keeps that splash painted while QML loads, fades in "Powered by Vixen"
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
@@ -199,7 +205,7 @@ motion and device power/connectivity integration).
   in `/root/.config/Vixen/wallpapers/` and shown as Recent tiles, remaining
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
-  lists OS name/version (`Nura edge · 3.18.119+ #25`), custom shell (`Vixen
+  lists OS name/version (`Nura edge · 3.18.119+ #25`), interface (`Vixen
   1.5`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu

@@ -1,0 +1,146 @@
+#!/usr/bin/python3
+"""Route MT6331 analog output between the speaker and wired headphones.
+
+The MT6755 ACCDET driver reports jack state as input switches on the
+"ACCDET" evdev device.  Polling the switch bitmap is simple, robust and
+avoids depending on a particular evdev library.
+"""
+import fcntl
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+EVIOCGSW = 0x8008451b  # _IOR('E', 0x1b, unsigned long[1]) on 64-bit
+SW_HEADPHONE_INSERT = 2
+SW_MICROPHONE_INSERT = 4
+SW_JACK_PHYSICAL_INSERT = 7
+PRESENCE_MASK = ((1 << SW_HEADPHONE_INSERT) |
+                 (1 << SW_MICROPHONE_INSERT) |
+                 (1 << SW_JACK_PHYSICAL_INSERT))
+
+AMIXER = shutil.which("amixer") or "/usr/bin/amixer"
+LOG = "/var/log/headphone-daemon.log"
+ENV = os.environ.copy()
+ENV["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def find_accdet_event():
+    base = "/sys/class/input"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for name in names:
+        if not name.startswith("event"):
+            continue
+        path = os.path.join(base, name)
+        try:
+            with open(os.path.join(path, "device", "name")) as f:
+                devname = f.read().strip()
+        except OSError:
+            continue
+        if devname == "ACCDET":
+            return os.path.join("/dev/input", name)
+    return None
+
+
+def set_ctl(numid, value):
+    try:
+        subprocess.run([AMIXER, "-c", "0", "-q", "cset",
+                        "numid=%d" % numid, str(value)],
+                       env=ENV, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=3)
+    except Exception as exc:
+        log("amixer numid=%d %d failed: %s" % (numid, value, exc))
+
+
+def select_headphones():
+    # Headphone path from stock /etc/audio_device.xml:
+    # headphone_output -> Audio_Amp_R_Switch On, Audio_Amp_L_Switch On.
+    # Disable the speaker path first to avoid driving both outputs.
+    set_ctl(4, 0)   # Speaker_Amp_Switch = Off
+    set_ctl(5, 0)   # Headset_Speaker_Amp_Switch = Off
+    # Low-impedance earbuds (20 ohm) are easy to overdrive.  Keep the
+    # analog headphone PGA at -10 dB, matching the safe setting verified
+    # with 24-bit playback.
+    set_ctl(6, 18)  # Headset_PGAL_GAIN = -10Db
+    set_ctl(7, 18)  # Headset_PGAR_GAIN = -10Db
+    set_ctl(1, 1)   # Audio_Amp_R_Switch = On
+    set_ctl(2, 1)   # Audio_Amp_L_Switch = On
+
+
+def select_speaker():
+    # Reverse the headphone path, then restore speaker_output.
+    set_ctl(1, 0)   # Audio_Amp_R_Switch = Off
+    set_ctl(2, 0)   # Audio_Amp_L_Switch = Off
+    set_ctl(55, 0)  # Audio_Speaker_class_Switch = CALSSD
+    set_ctl(56, 4)  # Audio_Speaker_PGA_gain = 6Db
+    set_ctl(4, 1)   # Speaker_Amp_Switch = On
+
+
+def read_switches(fd):
+    buf = bytearray(8)
+    try:
+        fcntl.ioctl(fd, EVIOCGSW, buf)
+    except OSError:
+        return None
+    return struct.unpack("<Q", buf)[0]
+
+
+def main():
+    fd = None
+    last = None
+    while True:
+        if fd is None:
+            ev = find_accdet_event()
+            if ev:
+                try:
+                    fd = open(ev, "rb", buffering=0)
+                    log("opened %s" % ev)
+                except OSError as exc:
+                    log("cannot open %s: %s" % (ev, exc))
+                    fd = None
+            if fd is None:
+                time.sleep(1)
+                continue
+
+        sw = read_switches(fd.fileno())
+        if sw is None:
+            try:
+                fd.close()
+            except OSError:
+                pass
+            fd = None
+            time.sleep(0.5)
+            continue
+
+        present = bool(sw & PRESENCE_MASK)
+        if present != last:
+            if present:
+                log("headphones detected (switches=0x%x)" % sw)
+                select_headphones()
+                log("routed audio to headphones")
+            else:
+                log("headphones removed (switches=0x%x)" % sw)
+                select_speaker()
+                log("routed audio to speaker")
+            last = present
+        time.sleep(0.25)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

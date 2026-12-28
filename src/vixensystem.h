@@ -109,6 +109,8 @@ class VixenSystem : public QObject
     Q_PROPERTY(QString nowPlayingTitle READ nowPlayingTitle NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString nowPlayingAlbum READ nowPlayingAlbum NOTIFY nowPlayingChanged)
     Q_PROPERTY(bool bootLogs READ bootLogs NOTIFY bootLogsChanged)
+    Q_PROPERTY(bool statusBarBatteryPercentage READ statusBarBatteryPercentage NOTIFY statusBarSettingsChanged)
+    Q_PROPERTY(bool statusBarVolumeIndicator READ statusBarVolumeIndicator NOTIFY statusBarSettingsChanged)
 
 public:
     explicit VixenSystem(QObject *parent = nullptr);
@@ -158,6 +160,8 @@ public:
     QString nowPlayingTitle() const { return m_nowPlayingTitle; }
     QString nowPlayingAlbum() const { return m_nowPlayingAlbum; }
     bool bootLogs() const { return m_bootLogs; }
+    bool statusBarBatteryPercentage() const { return m_statusBarBatteryPercentage; }
+    bool statusBarVolumeIndicator() const { return m_statusBarVolumeIndicator; }
     int homeShortcutCount() const { return m_homeShortcutCount; }
     QStringList pinnedAppIds() const { return m_pinnedAppIds; }
     bool dummyAppsEnabled() const { return m_dummyAppsEnabled; }
@@ -169,6 +173,7 @@ public:
     void reloadHomeLayout();
     void refreshHostApps();
     void reloadAddedHostApps();
+    void reloadStatusBarSettings();
     QString hostAppsJson();
 
     // --- System polling / controls callable from QML ---------------------
@@ -237,6 +242,7 @@ signals:
     void themeChanged();
     void nowPlayingChanged();
     void bootLogsChanged();
+    void statusBarSettingsChanged();
     void homeLayoutChanged();
     void hostAppsChanged();
     void debugChanged();
@@ -340,6 +346,8 @@ private:
     QString m_wallpaperSource;
     bool m_wallpaperLight = false;
     bool m_bootLogs = false;
+    bool m_statusBarBatteryPercentage = true;
+    bool m_statusBarVolumeIndicator = true;
     int m_homeShortcutCount = 6;
     QStringList m_pinnedAppIds;
     bool m_dummyAppsEnabled = false;

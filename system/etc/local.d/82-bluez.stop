@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ -f /run/bluetoothd.pid ]; then
+    start-stop-daemon --stop --pidfile /run/bluetoothd.pid --retry TERM/2/KILL/1 >/dev/null 2>&1 || true
+    rm -f /run/bluetoothd.pid
+fi
+exit 0

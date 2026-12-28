@@ -1,0 +1,88 @@
+#!/bin/sh
+# CPU screen power policy helper for Vixen on Meizu/YMP-A1 (MT6755).
+# Called by vixen-shell on screenOff/screenWake (display power itself is
+# switched by vixen-shell through the framebuffer blank sysfs node).
+#
+# screen-off: disable HPS (its base-perf-server mask keeps 4 big cores online)
+#   and offline every core except CPU4 so SPM deep idle can run on a single
+#   idle core; clamp CPU4 to its minimum OPP while the display is off.
+# screen-on: restore the four-big-core responsiveness policy.
+
+CPU_DIR=/sys/devices/system/cpu
+HPS_ENABLED=/proc/hps/enabled
+INT_GOV=$CPU_DIR/cpufreq/interactive
+
+cpu_max_freq() {
+    cat "$CPU_DIR/cpu$1/cpufreq/cpuinfo_max_freq" 2>/dev/null
+}
+
+cpu_min_freq() {
+    cat "$CPU_DIR/cpu$1/cpufreq/cpuinfo_min_freq" 2>/dev/null
+}
+
+tune_big_cores() {
+    for c in 4 5 6 7; do
+        maxf=$(cpu_max_freq "$c")
+        minf=$(cpu_min_freq "$c")
+        if [ -n "$maxf" ] && [ -n "$minf" ]; then
+            printf '%s\n' "$maxf" > "$CPU_DIR/cpu$c/cpufreq/scaling_max_freq" 2>/dev/null || true
+            printf '%s\n' "$minf" > "$CPU_DIR/cpu$c/cpufreq/scaling_min_freq" 2>/dev/null || true
+            printf 'interactive\n' > "$CPU_DIR/cpu$c/cpufreq/scaling_governor" 2>/dev/null || true
+        fi
+    done
+    if [ -w "$INT_GOV/target_loads" ]; then
+        printf '30\n' > "$INT_GOV/target_loads" 2>/dev/null || true
+    fi
+    bigmax=$(cpu_max_freq 4)
+    if [ -n "$bigmax" ] && [ -w "$INT_GOV/hispeed_freq" ]; then
+        printf '%s\n' "$bigmax" > "$INT_GOV/hispeed_freq" 2>/dev/null || true
+    fi
+}
+
+case "${1:-}" in
+screen-off)
+    printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
+    # Collapse to CPU4 only. Writing the online node directly avoids HPS
+    # re-onlining the other cores through its base-perf-server mask.
+    for c in 0 1 2 3 5 6 7; do
+        if [ -e "$CPU_DIR/cpu$c/online" ] && \
+           [ "$(cat "$CPU_DIR/cpu$c/online" 2>/dev/null)" = "1" ]; then
+            printf '0\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
+        fi
+    done
+    minf=$(cpu_min_freq 4)
+    if [ -n "$minf" ]; then
+        printf '%s\n' "$minf" > "$CPU_DIR/cpu4/cpufreq/scaling_min_freq" 2>/dev/null || true
+        printf '%s\n' "$minf" > "$CPU_DIR/cpu4/cpufreq/scaling_max_freq" 2>/dev/null || true
+    fi
+    # Battery-only suspend-to-RAM loop (skips while USB/charging is attached).
+    if [ -f /run/vixen-suspend.pid ]; then
+        old=$(cat /run/vixen-suspend.pid 2>/dev/null)
+        [ -n "$old" ] && kill -9 "$old" 2>/dev/null || true
+        rm -f /run/vixen-suspend.pid
+    fi
+    rm -f /run/vixen-suspend.stop
+    if [ -x /usr/local/sbin/vixen-suspend ]; then
+        start-stop-daemon --start --background --make-pidfile \
+            --pidfile /run/vixen-suspend.pid \
+            --exec /usr/local/sbin/vixen-suspend
+    fi
+    exit 0
+    ;;
+screen-on)
+    touch /run/vixen-suspend.stop
+    printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
+    for c in 4 5 6 7; do
+        if [ -e "$CPU_DIR/cpu$c/online" ]; then
+            [ "$(cat "$CPU_DIR/cpu$c/online" 2>/dev/null)" = "1" ] || \
+                printf '1\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
+        fi
+    done
+    tune_big_cores
+    exit 0
+    ;;
+*)
+    echo "usage: $0 screen-off|screen-on" >&2
+    exit 2
+    ;;
+esac

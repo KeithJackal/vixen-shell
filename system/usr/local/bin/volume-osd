@@ -1,0 +1,162 @@
+#!/usr/bin/python3
+import os, sys, signal, subprocess, shutil
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+FIFO = "/tmp/volume-osd-fifo"
+ENV = os.environ.copy()
+ENV.setdefault("XDG_RUNTIME_DIR", "/run/user/0")
+WPCTL = shutil.which("wpctl") or "/usr/sbin/wpctl"
+
+
+def get_volume():
+    try:
+        out = subprocess.check_output([WPCTL, "get-volume", "@DEFAULT_AUDIO_SINK@"],
+                                      env=ENV, stderr=subprocess.DEVNULL).decode()
+        muted = "MUTED" in out
+        v = float(out.split()[1])
+        return max(0.0, min(1.0, v)), muted
+    except Exception:
+        return 0.0, True
+
+
+try:
+    os.unlink(FIFO)
+except FileNotFoundError:
+    pass
+os.mkfifo(FIFO, 0o600)
+fd = os.open(FIFO, os.O_RDWR | os.O_NONBLOCK)
+
+win = Gtk.Window(type=Gtk.WindowType.POPUP)
+win.set_title("Volume OSD")
+win.set_decorated(False)
+win.set_skip_taskbar_hint(True)
+win.set_skip_pager_hint(True)
+win.set_keep_above(True)
+win.set_accept_focus(False)
+win.set_focus_on_map(False)
+win.set_resizable(False)
+win.set_default_size(400, 96)
+win.move(160, 1096)
+
+area = Gtk.DrawingArea()
+area.set_size_request(400, 96)
+win.add(area)
+state = {"vol": 0.0, "muted": False, "timer": 0}
+
+
+def draw(widget, cr):
+    w = widget.get_allocated_width()
+    h = widget.get_allocated_height()
+    cr.set_source_rgb(0.10, 0.10, 0.11)
+    cr.rectangle(0, 0, w, h)
+    cr.fill()
+    cr.set_source_rgb(0.35, 0.35, 0.38)
+    cr.set_line_width(2)
+    cr.rectangle(1, 1, w - 2, h - 2)
+    cr.stroke()
+
+    # Speaker icon
+    cr.set_source_rgb(0.92, 0.92, 0.92)
+    cr.rectangle(30, 38, 14, 20)
+    cr.fill()
+    cr.move_to(44, 38)
+    cr.line_to(64, 24)
+    cr.line_to(64, 72)
+    cr.line_to(44, 58)
+    cr.close_path()
+    cr.fill()
+    if not state["muted"] and state["vol"] > 0:
+        cr.set_line_width(4)
+        cr.arc(66, 48, 12, -0.7, 0.7)
+        cr.stroke()
+        cr.arc(66, 48, 22, -0.7, 0.7)
+        cr.stroke()
+    else:
+        cr.set_source_rgb(0.9, 0.25, 0.25)
+        cr.set_line_width(4)
+        cr.move_to(80, 36)
+        cr.line_to(98, 60)
+        cr.move_to(98, 36)
+        cr.line_to(80, 60)
+        cr.stroke()
+
+    # Label and percentage
+    cr.set_source_rgb(0.72, 0.72, 0.76)
+    cr.select_font_face("DejaVu Sans", 0, 0)
+    cr.set_font_size(16)
+    cr.move_to(108, 36)
+    cr.show_text("Volume")
+
+    cr.set_source_rgb(0.96, 0.96, 0.96)
+    cr.select_font_face("DejaVu Sans", 0, 1)
+    cr.set_font_size(34)
+    pct = int(round(state["vol"] * 100))
+    txt = "Muted" if state["muted"] else f"{pct}%"
+    ext = cr.text_extents(txt)
+    cr.move_to(w - 32 - ext.width, 48)
+    cr.show_text(txt)
+
+    # Volume bar
+    bx, by, bh = 108, 64, 12
+    bw = w - bx - 32
+    cr.set_source_rgb(0.25, 0.25, 0.28)
+    cr.rectangle(bx, by, bw, bh)
+    cr.fill()
+    if not state["muted"]:
+        fw = bw * max(0.0, min(1.0, state["vol"]))
+        cr.set_source_rgb(0.28, 0.62, 0.95)
+        cr.rectangle(bx, by, fw, bh)
+        cr.fill()
+
+
+def refresh():
+    state["vol"], state["muted"] = get_volume()
+    area.queue_draw()
+
+
+def hide():
+    state["timer"] = 0
+    win.hide()
+    return False
+
+
+def show():
+    if state["timer"]:
+        GLib.source_remove(state["timer"])
+        state["timer"] = 0
+    refresh()
+    win.show_all()
+    win.move(160, 1096)
+    win.set_keep_above(True)
+    state["timer"] = GLib.timeout_add(1600, hide)
+
+
+def poll_fifo():
+    try:
+        data = os.read(fd, 64)
+        if data:
+            show()
+    except BlockingIOError:
+        pass
+    return True
+
+
+def on_term(*args):
+    Gtk.main_quit()
+
+
+signal.signal(signal.SIGTERM, on_term)
+signal.signal(signal.SIGINT, on_term)
+area.connect("draw", draw)
+win.connect("destroy", lambda *a: Gtk.main_quit())
+GLib.timeout_add(80, poll_fifo)
+try:
+    Gtk.main()
+finally:
+    try:
+        os.close(fd)
+        os.unlink(FIFO)
+    except Exception:
+        pass

@@ -1,0 +1,344 @@
+#!/bin/sh
+# Vixen debug controls used by Settings > Debug and diagnostics.
+# Most state is runtime-only (tmpfs markers in /run/vixen-debug) and resets on
+# reboot. The boot-log toggle persists in Vixen/vixen-shell.conf. USB networking
+# disable switches the Android gadget to MTP-only with a userspace responder.
+
+DEBUG_DIR=/run/vixen-debug
+CPU_DIR=/sys/devices/system/cpu
+GOV_DIR=/sys/devices/system/cpu/cpufreq/interactive
+USB_ENABLE=/sys/class/android_usb/android0/enable
+USB_FUNCTIONS=/sys/class/android_usb/android0/functions
+BATTERY_CMD=/proc/mtk_battery_cmd/current_cmd
+MTP_PID=/run/vixen-mtp.pid
+MTP_BIN=/usr/local/bin/vixen-mtp
+MTP_LOG=/var/log/vixen-mtp.log
+BOOT_LOGS_CONF=/root/.config/Vixen/vixen-shell.conf
+
+mkdir -p "$DEBUG_DIR" 2>/dev/null || true
+
+log() {
+    echo "[vixen-debugctl] $*" >&2
+}
+
+cpu_online() {
+    [ "$(cat "$CPU_DIR/cpu$1/online" 2>/dev/null | tr -d '[:space:]')" = "1" ]
+}
+
+configure_cpu() {
+    c="$1"
+    dir="$CPU_DIR/cpu$c/cpufreq"
+    [ -d "$dir" ] || return 0
+    maxf=$(cat "$dir/cpuinfo_max_freq" 2>/dev/null | tr -d '[:space:]')
+    minf=$(cat "$dir/cpuinfo_min_freq" 2>/dev/null | tr -d '[:space:]')
+    [ -n "$maxf" ] && [ -n "$minf" ] || return 0
+    if [ -e "$DEBUG_DIR/max-clock" ]; then
+        printf '%s\n' "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
+        printf '%s\n' "$maxf" > "$dir/scaling_min_freq" 2>/dev/null || true
+        printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
+    else
+        printf '%s\n' "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
+        printf '%s\n' "$minf" > "$dir/scaling_min_freq" 2>/dev/null || true
+        printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
+    fi
+}
+
+set_dynamic_tunables() {
+    [ -w "$GOV_DIR/target_loads" ] && printf '30\n' > "$GOV_DIR/target_loads" 2>/dev/null || true
+    bigmax=$(cat "$CPU_DIR/cpu4/cpufreq/cpuinfo_max_freq" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "$bigmax" ] && [ -w "$GOV_DIR/hispeed_freq" ]; then
+        printf '%s\n' "$bigmax" > "$GOV_DIR/hispeed_freq" 2>/dev/null || true
+    fi
+}
+
+cmd_smallcores() {
+    state="$1"
+    case "$state" in
+    on)
+        for c in 0 1 2 3; do
+            if [ -e "$CPU_DIR/cpu$c/online" ] && ! cpu_online "$c"; then
+                printf '1\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
+            fi
+        done
+        sleep 0.2
+        for c in 0 1 2 3; do
+            configure_cpu "$c"
+        done
+        set_dynamic_tunables
+        for c in 0 1 2 3; do
+            cpu_online "$c" || { log "failed to online cpu$c"; exit 1; }
+        done
+        ;;
+    off)
+        for c in 3 2 1 0; do
+            if [ -e "$CPU_DIR/cpu$c/online" ] && cpu_online "$c"; then
+                printf '0\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
+            fi
+        done
+        sleep 0.1
+        for c in 0 1 2 3; do
+            if [ -e "$CPU_DIR/cpu$c/online" ] && cpu_online "$c"; then
+                log "failed to offline cpu$c"
+                exit 1
+            fi
+        done
+        ;;
+    *)
+        log "usage: vixen-debugctl smallcores on|off"
+        exit 2
+        ;;
+    esac
+}
+
+cmd_maxclock() {
+    state="$1"
+    case "$state" in
+    on)
+        : > "$DEBUG_DIR/max-clock"
+        for c in 0 1 2 3 4 5 6 7; do
+            cpu_online "$c" && configure_cpu "$c"
+        done
+        ;;
+    off)
+        rm -f "$DEBUG_DIR/max-clock"
+        for c in 0 1 2 3 4 5 6 7; do
+            cpu_online "$c" && configure_cpu "$c"
+        done
+        set_dynamic_tunables
+        ;;
+    *)
+        log "usage: vixen-debugctl maxclock on|off"
+        exit 2
+        ;;
+    esac
+}
+
+cmd_maxbrightness() {
+    case "$1" in
+    on)  : > "$DEBUG_DIR/max-brightness" ;;
+    off) rm -f "$DEBUG_DIR/max-brightness" ;;
+    *)   log "usage: vixen-debugctl maxbrightness on|off"; exit 2 ;;
+    esac
+}
+
+set_charging() {
+    want="$1"
+    if [ "$want" = "on" ]; then
+        # NB: this proc write performs the switch but returns EIO/nonzero via
+        # shell redirection on this kernel; verify via the read-only status
+        # file instead (cmd_discharging=0 means charging enabled).
+        printf '0 0\n' > "$BATTERY_CMD" 2>/dev/null || true
+    else
+        printf '0 1\n' > "$BATTERY_CMD" 2>/dev/null || true
+    fi
+    sleep 0.05
+    cur=$(sed -n 's/.*cmd_discharging = \([-0-9]*\).*/\1/p' /proc/mtk_battery_cmd/battery_cmd 2>/dev/null | tail -1)
+    if [ "$want" = "on" ]; then
+        [ "$cur" = "0" ] || { log "charging enable failed (state=$cur)"; exit 1; }
+    else
+        [ "$cur" = "1" ] || { log "charging disable failed (state=$cur)"; exit 1; }
+    fi
+}
+
+stop_mtp() {
+    if [ -f "$MTP_PID" ]; then
+        start-stop-daemon --stop --pidfile "$MTP_PID" --retry TERM/2/KILL/1 >/dev/null 2>&1 || true
+        rm -f "$MTP_PID"
+    fi
+    pkill -f '/usr/local/bin/vixen-mtp' 2>/dev/null || true
+    pkill -x MtpServer 2>/dev/null || true
+}
+
+start_mtp() {
+    [ -x "$MTP_BIN" ] || { log "MTP responder missing: $MTP_BIN"; return 1; }
+    stop_mtp
+    mkdir -p /var/log
+    start-stop-daemon --start --background --make-pidfile --pidfile "$MTP_PID" \
+        --exec "$MTP_BIN" -1 "$MTP_LOG" -2 "$MTP_LOG" || {
+        log "failed to start MTP responder"; return 1;
+    }
+    sleep 0.2
+    return 0
+}
+
+set_gadget_functions() {
+    want="$1"
+    cur=$(cat "$USB_FUNCTIONS" 2>/dev/null | tr -d '\r\n')
+    en=$(cat "$USB_ENABLE" 2>/dev/null | tr -d '\r\n')
+    if [ "$cur" = "$want" ] && [ "$en" = "1" ]; then
+        return 0
+    fi
+    printf '0\n' > "$USB_ENABLE" 2>/dev/null || true
+    sleep 0.2
+    printf '%s\n' "$want" > "$USB_FUNCTIONS" 2>/dev/null || { log "cannot set USB functions=$want"; return 1; }
+    sleep 0.2
+    printf '1\n' > "$USB_ENABLE" 2>/dev/null || { log "cannot enable USB gadget"; return 1; }
+    sleep 0.2
+    return 0
+}
+
+restore_rndis_ip() {
+    i=0
+    while [ ! -e /sys/class/net/rndis0 ] && [ "$i" -lt 25 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    if [ -e /sys/class/net/rndis0 ]; then
+        ip link set rndis0 up 2>/dev/null || true
+        ip addr replace 172.16.42.1/16 dev rndis0 2>/dev/null || true
+    fi
+}
+
+cmd_usb() {
+    mode="$1"
+    case "$mode" in
+    normal)
+        # Restore charging first, then re-attach the selected gadget mode.
+        set_charging on
+        rm -f "$DEBUG_DIR/usb-charging-disabled"
+        if [ -e "$DEBUG_DIR/usb-network-disabled" ]; then
+            start_mtp || exit 1
+            set_gadget_functions mtp || { stop_mtp; exit 1; }
+        else
+            stop_mtp
+            set_gadget_functions rndis || exit 1
+            restore_rndis_ip
+        fi
+        ;;
+    data-off)
+        # Keep charging enabled, detach the USB gadget (RNDIS data) last.
+        set_charging on
+        rm -f "$DEBUG_DIR/usb-charging-disabled"
+        stop_mtp
+        printf '0\n' > "$USB_ENABLE" 2>/dev/null || { log "cannot disable USB data"; exit 1; }
+        ;;
+    data-charging-off)
+        # Disable charging first, then detach the USB gadget last.
+        set_charging off
+        : > "$DEBUG_DIR/usb-charging-disabled"
+        stop_mtp
+        printf '0\n' > "$USB_ENABLE" 2>/dev/null || { log "cannot disable USB data"; exit 1; }
+        ;;
+    *)
+        log "usage: vixen-debugctl usb normal|data-off|data-charging-off"
+        exit 2
+        ;;
+    esac
+}
+
+cmd_usb_network() {
+    state="$1"
+    case "$state" in
+    off)
+        # Keep charging, switch gadget to MTP only and run the MTP responder.
+        : > "$DEBUG_DIR/usb-network-disabled"
+        set_charging on
+        rm -f "$DEBUG_DIR/usb-charging-disabled"
+        start_mtp || { rm -f "$DEBUG_DIR/usb-network-disabled"; exit 1; }
+        set_gadget_functions mtp || { stop_mtp; rm -f "$DEBUG_DIR/usb-network-disabled"; exit 1; }
+        ;;
+    on)
+        rm -f "$DEBUG_DIR/usb-network-disabled"
+        stop_mtp
+        set_charging on
+        rm -f "$DEBUG_DIR/usb-charging-disabled"
+        set_gadget_functions rndis || exit 1
+        restore_rndis_ip
+        ;;
+    *)
+        log "usage: vixen-debugctl usb-network on|off"
+        exit 2
+        ;;
+    esac
+}
+
+cmd_bootlogs() {
+    state="$1"
+    case "$state" in
+    on)  bv=true ;;
+    off) bv=false ;;
+    *)   log "usage: vixen-debugctl bootlogs on|off"; exit 2 ;;
+    esac
+    mkdir -p /root/.config/Vixen
+    tmp="${BOOT_LOGS_CONF}.tmp.$$"
+    if [ -f "$BOOT_LOGS_CONF" ] && grep -q '^\[General\]' "$BOOT_LOGS_CONF" 2>/dev/null; then
+        awk -v v="$bv" '
+            /^\[/ {
+                if (ins && !found) { print "bootLogs=" v; found=1 }
+                ins = ($0 == "[General]")
+                print
+                next
+            }
+            ins && /^[[:space:]]*bootLogs[[:space:]]*=/ { print "bootLogs=" v; found=1; next }
+            { print }
+            END { if (ins && !found) print "bootLogs=" v }
+        ' "$BOOT_LOGS_CONF" > "$tmp"
+    elif [ -f "$BOOT_LOGS_CONF" ]; then
+        cp "$BOOT_LOGS_CONF" "$tmp"
+        printf '\n[General]\nbootLogs=%s\n' "$bv" >> "$tmp"
+    else
+        printf '[General]\nbootLogs=%s\n' "$bv" > "$tmp"
+    fi
+    mv "$tmp" "$BOOT_LOGS_CONF"
+    chmod 644 "$BOOT_LOGS_CONF" 2>/dev/null || true
+}
+
+cmd_softreboot() {
+    : > /run/vixen-soft-reboot
+    ( sleep 0.15; pkill -x vixen-shell 2>/dev/null || true ) >/dev/null 2>&1 </dev/null &
+    exit 0
+}
+
+cmd_xfce() {
+    : > /run/vixen-qt-session-stop
+    setsid sh -c '
+        i=0
+        while [ -e /run/vixen-qt-session.lock ] && [ "$i" -lt 100 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        sleep 0.4
+        pkill -x vixen-shell 2>/dev/null || true
+        sleep 0.4
+        exec /usr/local/sbin/start-xfce
+    ' >/var/log/vixen-xfce-launch.log 2>&1 </dev/null &
+    pid=$(cat /run/vixen-qt-session.lock/pid 2>/dev/null)
+    if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
+        kill -TERM "$pid" 2>/dev/null || true
+    fi
+    exit 0
+}
+
+cmd_reboot() {
+    : > /run/vixen-qt-session-stop
+    sync
+    ( sleep 0.3; /usr/sbin/reboot ) >/dev/null 2>&1 </dev/null &
+    exit 0
+}
+
+cmd_restore_desktop() {
+    if [ ! -x /usr/local/sbin/vixen-uninstall ]; then
+        log "vixen-uninstall helper not found"
+        exit 1
+    fi
+    : > /run/vixen-qt-session-stop
+    setsid /usr/local/sbin/vixen-uninstall --reboot >/var/log/vixen-uninstall.log 2>&1 </dev/null &
+    exit 0
+}
+
+[ $# -ge 1 ] || { log "usage: vixen-debugctl <command> [...]"; exit 2; }
+cmd="$1"
+shift
+case "$cmd" in
+smallcores)    [ $# -eq 1 ] && cmd_smallcores "$1" || { log "usage: vixen-debugctl smallcores on|off"; exit 2; } ;;
+maxclock)      [ $# -eq 1 ] && cmd_maxclock "$1" || { log "usage: vixen-debugctl maxclock on|off"; exit 2; } ;;
+maxbrightness) [ $# -eq 1 ] && cmd_maxbrightness "$1" || { log "usage: vixen-debugctl maxbrightness on|off"; exit 2; } ;;
+usb)           [ $# -eq 1 ] && cmd_usb "$1" || { log "usage: vixen-debugctl usb normal|data-off|data-charging-off"; exit 2; } ;;
+usb-network)   [ $# -eq 1 ] && cmd_usb_network "$1" || { log "usage: vixen-debugctl usb-network on|off"; exit 2; } ;;
+bootlogs)      [ $# -eq 1 ] && cmd_bootlogs "$1" || { log "usage: vixen-debugctl bootlogs on|off"; exit 2; } ;;
+softreboot)    cmd_softreboot ;;
+xfce)          cmd_xfce ;;
+restore-desktop) cmd_restore_desktop ;;
+reboot)        cmd_reboot ;;
+*)             log "unknown command: $cmd"; exit 2 ;;
+esac

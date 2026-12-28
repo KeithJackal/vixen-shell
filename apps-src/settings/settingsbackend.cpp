@@ -442,6 +442,8 @@ SettingsBackend::SettingsBackend(QObject *parent)
         QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
         shellSettings.sync();
         m_homeShortcutCount = qBound(1, shellSettings.value(QStringLiteral("homeShortcutCount"), 6).toInt(), 7);
+        m_statusBarBatteryPercentage = shellSettings.value(QStringLiteral("statusBarBatteryPercentage"), true).toBool();
+        m_statusBarVolumeIndicator = shellSettings.value(QStringLiteral("statusBarVolumeIndicator"), true).toBool();
     }
     QDir().mkpath(vixenDebugDir());
     m_appControl = new SettingsControlObject(this, this);
@@ -1058,6 +1060,13 @@ void SettingsBackend::debugExitToXfce()
     QString err;
     if (!runDebugCtl(QStringList() << QStringLiteral("xfce"), &err))
         showNotice(QStringLiteral("XFCE: ") + err);
+}
+
+void SettingsBackend::debugRestoreDefaultDesktop()
+{
+    QString err;
+    if (!runDebugCtl(QStringList() << QStringLiteral("restore-desktop"), &err))
+        showNotice(QStringLiteral("Restore desktop: ") + err);
 }
 
 void SettingsBackend::debugSoftReboot()
@@ -2010,6 +2019,13 @@ void SettingsBackend::poll()
         m_homeShortcutCount = homeShortcuts;
         emit homeLayoutChanged();
     }
+    const bool statusBattery = shellSettings.value(QStringLiteral("statusBarBatteryPercentage"), true).toBool();
+    const bool statusVolume = shellSettings.value(QStringLiteral("statusBarVolumeIndicator"), true).toBool();
+    if (statusBattery != m_statusBarBatteryPercentage || statusVolume != m_statusBarVolumeIndicator) {
+        m_statusBarBatteryPercentage = statusBattery;
+        m_statusBarVolumeIndicator = statusVolume;
+        emit statusBarSettingsChanged();
+    }
 
     // Wi-Fi hardware presence and radio state. The WMT kernel device exists
     // even when the radio is powered down (CONNSYS on-demand model), so use it
@@ -2192,6 +2208,32 @@ void SettingsBackend::resetHomeLayout()
     QString err;
     callShell(QStringLiteral("RefreshHomeLayout"), QVariantList(), &err);
     showNotice(QStringLiteral("Home layout reset to default"));
+}
+
+void SettingsBackend::setStatusBarBatteryPercentage(bool enabled)
+{
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
+    shellSettings.setValue(QStringLiteral("statusBarBatteryPercentage"), enabled);
+    shellSettings.sync();
+    if (enabled != m_statusBarBatteryPercentage) {
+        m_statusBarBatteryPercentage = enabled;
+        emit statusBarSettingsChanged();
+    }
+    QString err;
+    callShell(QStringLiteral("RefreshStatusBar"), QVariantList(), &err);
+}
+
+void SettingsBackend::setStatusBarVolumeIndicator(bool enabled)
+{
+    QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
+    shellSettings.setValue(QStringLiteral("statusBarVolumeIndicator"), enabled);
+    shellSettings.sync();
+    if (enabled != m_statusBarVolumeIndicator) {
+        m_statusBarVolumeIndicator = enabled;
+        emit statusBarSettingsChanged();
+    }
+    QString err;
+    callShell(QStringLiteral("RefreshStatusBar"), QVariantList(), &err);
 }
 
 void SettingsBackend::showManageAppsPlaceholder()

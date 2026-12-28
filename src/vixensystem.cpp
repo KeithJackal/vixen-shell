@@ -644,6 +644,12 @@ public:
                 QTimer::singleShot(0, m_system, [this]() { m_system->reloadHomeLayout(); });
                 return true;
             }
+            if (member == QStringLiteral("RefreshStatusBar")) {
+                reply.setArguments(QVariantList() << true);
+                connection.send(reply);
+                QTimer::singleShot(0, m_system, [this]() { m_system->reloadStatusBarSettings(); });
+                return true;
+            }
             if (member == QStringLiteral("SetBrightness")) {
                 const int pct = message.arguments().value(0).toInt();
                 const bool ok = pct >= 5 && pct <= 100;
@@ -825,6 +831,7 @@ VixenSystem::VixenSystem(QObject *parent)
             this, [this, rewatchConfigFiles]() {
         loadTheme();
         loadBootLogs();
+        reloadStatusBarSettings();
         reloadHomeLayout();
         reloadAddedHostApps();
         rewatchConfigFiles();
@@ -833,12 +840,14 @@ VixenSystem::VixenSystem(QObject *parent)
             this, [this, rewatchConfigFiles]() {
         loadTheme();
         loadBootLogs();
+        reloadStatusBarSettings();
         reloadHomeLayout();
         reloadAddedHostApps();
         rewatchConfigFiles();
     });
     loadTheme();
     loadBootLogs();
+    reloadStatusBarSettings();
     reloadHomeLayout();
     QDir().mkpath(debugDir());
     m_debugWatcher = new QFileSystemWatcher(this);
@@ -1691,6 +1700,20 @@ void VixenSystem::loadBootLogs()
         return;
     m_bootLogs = enabled;
     emit bootLogsChanged();
+}
+
+void VixenSystem::reloadStatusBarSettings()
+{
+    if (!m_settings)
+        return;
+    m_settings->sync();
+    const bool battery = m_settings->value(QStringLiteral("statusBarBatteryPercentage"), true).toBool();
+    const bool volume = m_settings->value(QStringLiteral("statusBarVolumeIndicator"), true).toBool();
+    if (battery == m_statusBarBatteryPercentage && volume == m_statusBarVolumeIndicator)
+        return;
+    m_statusBarBatteryPercentage = battery;
+    m_statusBarVolumeIndicator = volume;
+    emit statusBarSettingsChanged();
 }
 
 void VixenSystem::reloadHomeLayout()

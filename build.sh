@@ -44,14 +44,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 ARCH=""
 CLEAN=0
+NO_PROMPT=0
+NATIVE_BUILD=0
 CONTAINER="${VIXEN_BUILD_CONTAINER:-mali-build}"
 
 usage() {
     cat <<'USAGE'
-Usage: ./build.sh [--arch x86_64|aarch64|host] [--clean]
+Usage: ./build.sh [--arch x86_64|aarch64|host] [--clean] [--no-prompt]
 
   --arch, -a ARCH   Target architecture (default: host auto-detect).
   --clean           Remove build/<arch> and dist/<arch> before building.
+  --no-prompt       Skip the on-device post-build install/run prompt.
   -h, --help        Show this help.
 
 Environment overrides:
@@ -75,6 +78,7 @@ while [ $# -gt 0 ]; do
         --arch|-a) ARCH="${2:-}"; shift 2 ;;
         --arch=*) ARCH="${1#--arch=}"; shift ;;
         --clean) CLEAN=1; shift ;;
+        --no-prompt) NO_PROMPT=1; shift ;;
         -h|--help) usage 0 ;;
         *) echo "Unknown argument: $1" >&2; usage 2 ;;
     esac
@@ -125,6 +129,20 @@ find_moc() {
     return 1
 }
 
+ensure_native_build_deps() {
+    local host_arch=""
+    case "$(uname -m)" in
+        x86_64|amd64) host_arch=x86_64 ;;
+        aarch64|arm64) host_arch=aarch64 ;;
+        *) return 0 ;;
+    esac
+    [ "$ARCH" = "$host_arch" ] || return 0
+    NATIVE_BUILD=1
+    if [ -x "$ROOT/system/deps.sh" ]; then
+        "$ROOT/system/deps.sh" build
+    fi
+}
+
 stage_runtime() {
     rm -rf "$SHARE"
     mkdir -p "$SHARE/qml" "$SHARE/apps"
@@ -152,6 +170,8 @@ gen_app_moc() {
         -o "$BUILD/$app/moc_${header%.h}.cpp" )
 }
 
+ensure_native_build_deps
+
 MOC_BIN="$(find_moc)" || { echo "Qt6 moc not found (set MOC=/path/to/moc)" >&2; exit 1; }
 # Force #include "vixensystem.h" in generated output so the moc file is portable
 # across standalone builds and the device /opt/vixen-qt/src layout.
@@ -165,7 +185,7 @@ gen_app_moc notes notesbackend.h
 
 stage_runtime
 
-build_x86_64() {
+build_native() {
     command -v pkg-config >/dev/null || { echo "pkg-config not found" >&2; exit 1; }
     local cxx="${CXX:-g++}"
     command -v "$cxx" >/dev/null || { echo "C++ compiler not found: $cxx" >&2; exit 1; }
@@ -177,13 +197,13 @@ build_x86_64() {
     local cflags libs
     cflags="$(pkg-config --cflags Qt6Quick Qt6Qml Qt6Gui Qt6DBus Qt6Core)"
     libs="$(pkg-config --libs Qt6Quick Qt6Qml Qt6Gui Qt6DBus Qt6Core)"
-    echo "== building x86_64 vixen-shell with $cxx =="
+    echo "== building $ARCH vixen-shell with $cxx =="
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" $cflags \
         "$ROOT/src/main.cpp" "$ROOT/src/vixensystem.cpp" "$BUILD/moc_vixensystem.cpp" \
         $libs -o "$DIST/bin/vixen-shell"
 
-    echo "== building x86_64 Vixen apps =="
+    echo "== building $ARCH Vixen apps =="
     # Files
     # shellcheck disable=SC2086
     "$cxx" -std=c++17 -O2 -fPIC -I"$ROOT/src" -I"$ROOT/apps-src/files" $cflags \
@@ -221,6 +241,12 @@ build_x86_64() {
 }
 
 build_aarch64() {
+    if [ "$(uname -m)" = "aarch64" ] && command -v pkg-config >/dev/null 2>&1 && \
+       pkg-config --exists Qt6Quick Qt6Qml Qt6Gui Qt6DBus && command -v g++ >/dev/null 2>&1; then
+        echo "== building native aarch64 runtime =="
+        build_native
+        return
+    fi
     local use_container=0
     if command -v docker >/dev/null 2>&1 && \
        docker inspect "$CONTAINER" >/dev/null 2>&1; then
@@ -306,7 +332,7 @@ build_aarch64() {
 }
 
 case "$ARCH" in
-    x86_64) build_x86_64 ;;
+    x86_64) build_native ;;
     aarch64) build_aarch64 ;;
 esac
 
@@ -317,3 +343,27 @@ echo "== build OK: $DIST/bin/vixen-shell + apps =="
 echo "   runtime assets: $SHARE"
 echo "   apps: $APPS_DIR"
 echo "   run: $DIST/bin/vixen-shell"
+
+if [ "$NATIVE_BUILD" -eq 1 ] && [ -x "$ROOT/system/deps.sh" ]; then
+    "$ROOT/system/deps.sh" apps || echo "WARNING: some bundled app runtime dependencies are still missing" >&2
+fi
+
+if [ "$ARCH" = "aarch64" ] && [ "$(uname -m)" = "aarch64" ] && \
+   [ "$NO_PROMPT" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+    echo
+    echo "What would you like to do next?"
+    echo "  1) Compile and run manually (no system changes)"
+    echo "  2) Install Vixen as the primary interface (full installation)"
+    printf 'Choice [1]: '
+    IFS= read -r choice || choice=1
+    case "${choice:-1}" in
+        2)
+            "$ROOT/install.sh" --install --from-build
+            ;;
+        *)
+            echo
+            echo "Run Vixen manually from an active Wayland session:"
+            echo "  $DIST/bin/vixen-shell"
+            ;;
+    esac
+fi
