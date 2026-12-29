@@ -1,0 +1,2 @@
+# Never include GitHub Actions/webhook bridge files in release archives.
+.github export-ignore
