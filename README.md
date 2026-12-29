@@ -24,57 +24,6 @@ Wish to support me? [Ko-fi](https://ko-fi.com/keithjackal) \
 Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 <img width="51.2" height="51.2" alt="Keith" src="https://github.com/user-attachments/assets/e656c001-9c01-4c36-ab86-030a8615ca6b" />
 
-## Release notes
-
-New in 1.5.2-hotfix:
-- **UI scaling hotfix:** `VixenDisplay` now tracks the active screen's live
-  resolution and DPI without hard-coded panel resolutions or a reference DPI,
-  and Settings shows the active display metrics. `VixenViewport` applies
-  scaling immediately; SVG/raster assets, layered effects, and curve text
-  glyphs use quantized supersampling, mipmaps and anti-aliasing so text and
-  icons stay sharp and smooth at fractional UI scales.
-- **Background music playback:** the screen-off suspend loop now defers
-  suspend-to-RAM while an ALSA playback stream is active, so Music keeps
-  playing with the screen locked/off on battery (normal suspend resumes after
-  playback pauses/stops). Root cause of the previous silent playback was the
-  MT6755 PCM suspend/resume failure (`snd_pcm_drop: File descriptor in bad
-  state`).
-- **All-core CPU policy and Debug cleanup:** removed the **Enable small cores**
-  and **Force max clockspeed** Debug options (max-clock caused minor screen
-  corruption on target hardware). All available cores are used while awake
-  (stock HICA re-enabled, HPS hotplug off, CPUs 0–7 online, MTK interactive
-  scaling only where available); on lock/screen-off, performance cores are
-  parked while efficiency cores stay online (MT6755 CPUs 0–3), and
-  single-cluster/non-big.LITTLE systems are left to the kernel scheduler.
-- **Portable battery gauge:** battery percentage/status and Settings battery
-  telemetry now auto-detect any `/sys/class/power_supply` battery
-  (`BAT0`/`BAT1`/`battery`) with fallbacks to charge/energy counters, and
-  mains/USB power-source scanning works across target hardware.
-- **Installer dependency hardening:** runtime checks now include `bluez` and
-  `bluez-tools`; audio dependencies are subsystem-agnostic (PipeWire or
-  PulseAudio selected from the active/installed stack, even on PulseAudio
-  systems without a PipeWire conflict; `VIXEN_AUDIO_BACKEND` override). Shell
-  volume control, volume OSD/step helpers, and the session supervisor work
-  with PipeWire (`wpctl`), PulseAudio (`pactl`), and ALSA (`amixer`).
-- **On-device build logger:** `build.sh` now saves a complete text log to
-  `/var/log/vixen-build.log` on target hardware (host builds use
-  `build/vixen-build.log`; override with `VIXEN_BUILD_LOG`), including
-  dependency installs, compile/link output, and install-phase output for
-  diagnostics/export.
-- **Dynamic resolution/DPI scaling and UI scaling option:** the shared
-  `VixenDisplay` tracks the currently active screen's resolution and DPI live
-  (env/Qt/EDID/Android density props; no fixed panel resolution or reference
-  DPI) and `VixenViewport` fits the authored design to the active viewport
-  using that screen's physical/logical density ratio. Settings → Display →
-  **UI scaling** adds an Automatic DPI scaling toggle and live 75–125% UI
-  scale slider persisted in `Vixen/vixen-settings`; portrait high-DPI layouts
-  span extra logical width, while landscape/wide displays keep the centred
-  phone column.
-- **Version/assets:** `VIXEN_SHELL_VERSION` and Settings → About report
-  **1.5.2**; all 12 boot-splash PNG/raw variants show `Version 1.5.2`; README
-  now keeps only current-version release notes; docs updated.
-
-
 ## Screenshots
 
 <p float="left">
