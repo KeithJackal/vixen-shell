@@ -115,7 +115,7 @@ aarch64-alpine-linux-musl-g++ -std=c++17 -O2 -fPIC \
 Deploy binary `/opt/vixen-qt/apps/vixen-settings`, QML
 `/opt/vixen-qt/apps/settings.qml`, sources to `/opt/vixen-qt/src/settings/`.
 `shell-identity.h` (copy in `/opt/vixen-qt/src/` and per-app source dirs)
-defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.5.1"`; bump the
+defines `VIXEN_SHELL_NAME "Vixen"` and `VIXEN_SHELL_VERSION "1.5.2"`; bump the
 version when changing the shell and redeploy both shell/Settings copies. The
 Debug submenu backend also registers `org.vixen.App.settings` on the session
 bus (via `SettingsControlObject` in `settingsbackend.cpp`), so the existing
@@ -345,19 +345,31 @@ device clone the repository and run `./build.sh` (or `./install.sh`):
   package names), and automatically installs any missing packages with retries
   (using `sudo` when not root). Packages checked include `g++`, `pkgconf`,
   Qt base/declarative dev + runtime/QML modules, GStreamer + plugins,
-  TagLib/libtag, PipeWire/WirePlumber, ALSA, BlueZ, D-Bus/elogind,
-  Python/PyGObject, GTK3 and WebKit2GTK. After compiling the bundled apps,
-  `build.sh` runs `system/deps.sh apps` to verify real app runtime pieces:
+  TagLib/libtag, ALSA, BlueZ + `bluez-tools`, D-Bus/elogind,
+  Python/PyGObject, GTK3 and WebKit2GTK. Audio packages are selected
+  dynamically so installations never conflict: when PipeWire is active/installed
+  it installs PipeWire/WirePlumber/pipewire-pulse; when PulseAudio is active,
+  it installs the PulseAudio stack instead (override with
+  `VIXEN_AUDIO_BACKEND=pipewire|pulseaudio|alsa`). After compiling the bundled
+  apps, `build.sh` runs `system/deps.sh apps` to verify real app runtime
+  pieces:
   - Music: `gst-inspect-1.0` confirms `playbin`, an audio sink
     (`pipewiresink`/`autoaudiosink`/`alsasink`) and MP3/FLAC/Vorbis/Opus/WAV
     decoder/demuxer elements (`gstreamer-tools`, `gst-plugins-good`, etc.);
   - Browser: `python3` imports PyGObject Gtk 3.0 + WebKit2 4.1;
-  - Settings/audio helpers: `nmcli`, `bluetoothctl`, `wpctl`, `amixer`;
+  - Settings/audio helpers: `nmcli`, `bluetoothctl` (bluez), `amixer`, and
+    `wpctl` or `pactl` depending on the audio server;
   - Files/Settings/Terminal/Notes: Qt Quick controls/effects/window,
     QtVirtualKeyboard, QtWayland Compositor/XdgShell QML modules.
   Missing packages are installed automatically; `install.sh` uses the same
   `apps` check (or reports missing packages with `VIXEN_DEPS_DRY_RUN=1` during
   `--dry-run`).
+- Every build writes a persistent text log: on target hardware (root) it is
+  saved as `/var/log/vixen-build.log`; host builds write
+  `build/vixen-build.log`. Override with `VIXEN_BUILD_LOG=/path/file.log`.
+  The log includes argument/date/host headers, dependency installation,
+  moc/compile/link output and the install-phase output when launched through
+  the post-build prompt, so it can be copied off-device for diagnostics.
 - After compiling on device, `build.sh` prompts:
   `1) Compile and run manually (no system changes)` or
   `2) Install Vixen as the primary interface (full installation)`.

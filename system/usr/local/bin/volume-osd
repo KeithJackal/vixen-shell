@@ -7,18 +7,46 @@ from gi.repository import Gtk, Gdk, GLib
 FIFO = "/tmp/volume-osd-fifo"
 ENV = os.environ.copy()
 ENV.setdefault("XDG_RUNTIME_DIR", "/run/user/0")
-WPCTL = shutil.which("wpctl") or "/usr/sbin/wpctl"
+WPCTL = shutil.which("wpctl")
+PACTL = shutil.which("pactl")
+AMIXER = shutil.which("amixer")
+
+
+def _runtime_socket(name):
+    return os.path.join(ENV.get("XDG_RUNTIME_DIR", "/run/user/0"), name)
 
 
 def get_volume():
     try:
-        out = subprocess.check_output([WPCTL, "get-volume", "@DEFAULT_AUDIO_SINK@"],
-                                      env=ENV, stderr=subprocess.DEVNULL).decode()
-        muted = "MUTED" in out
-        v = float(out.split()[1])
-        return max(0.0, min(1.0, v)), muted
+        if WPCTL and (os.path.exists(_runtime_socket("pipewire-0")) or not PACTL):
+            out = subprocess.check_output([WPCTL, "get-volume", "@DEFAULT_AUDIO_SINK@"],
+                                          env=ENV, stderr=subprocess.DEVNULL).decode()
+            return max(0.0, min(1.0, float(out.split()[1]))), "MUTED" in out
     except Exception:
-        return 0.0, True
+        pass
+    if PACTL:
+        try:
+            out = subprocess.check_output([PACTL, "get-sink-volume", "@DEFAULT_SINK@"],
+                                          env=ENV, stderr=subprocess.DEVNULL).decode()
+            import re
+            m = re.search(r"(\d+)%", out)
+            mute = subprocess.check_output([PACTL, "get-sink-mute", "@DEFAULT_SINK@"],
+                                           env=ENV, stderr=subprocess.DEVNULL).decode()
+            if m:
+                return max(0.0, min(1.0, int(m.group(1)) / 100.0)), "yes" in mute
+        except Exception:
+            pass
+    if AMIXER:
+        try:
+            out = subprocess.check_output([AMIXER, "-c", "0", "sget", "Master"],
+                                          env=ENV, stderr=subprocess.DEVNULL).decode()
+            import re
+            m = re.search(r"\[(\d{1,3})%\]", out)
+            if m:
+                return max(0.0, min(1.0, int(m.group(1)) / 100.0)), "[off]" in out
+        except Exception:
+            pass
+    return 0.0, True
 
 
 try:

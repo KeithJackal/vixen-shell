@@ -30,6 +30,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "vixen-display.h"
 #include "vixen-paths.h"
 #include "vixensystem.h"
 
@@ -79,6 +80,7 @@ int main(int argc, char *argv[])
         qputenv("QT_VIRTUALKEYBOARD_STYLE", "vixen");
 
     VixenSystem system;
+    VixenDisplay display;
     app.installEventFilter(&system);
 
     // Optional raw-splash hold: device initramfs paints boot-splash.raw to
@@ -109,6 +111,7 @@ int main(int argc, char *argv[])
     // <data-dir>/qml; system Qt QML modules remain on the default import path.
     engine.addImportPath(VixenPaths::dataPath(QStringLiteral("qml")));
     engine.rootContext()->setContextProperty(QStringLiteral("VixenSystem"), &system);
+    engine.rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
 
     // VIXEN_SHELL_QML allows development overrides; normal resolution comes
     // from the data directory (see vixen-paths.h).

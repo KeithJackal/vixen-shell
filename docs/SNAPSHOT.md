@@ -14,9 +14,10 @@
   the change is confirmed working and pushed (or when it is no longer needed).
   Temporary snapshots are **never** given `fastboot/` or `reflash/` flashable
   kits unless explicitly promoted to a milestone snapshot.
-- Current newest: `vixen-ymp-a1-2026-12-28-vixen-1.5.1` (the 1.5 snapshot
+- Current newest snapshot: `vixen-ymp-a1-2026-12-28-vixen-1.5.1` (runtime
+  updated to Vixen 1.5.2 on device; next snapshot pending). The 1.5 snapshot
   was retired locally and from SN570; 1.4.0 fallback snapshots remain as the
-  fastboot fallback).
+  fastboot fallback.
 
 Each snapshot contains:
 

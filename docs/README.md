@@ -2,27 +2,17 @@
 
 This directory documents the Qt 6 Quick / Qt Wayland Compositor mobile desktop
 running on the Vixen/YMP-A1 (MT6755, 720x1280 fbdev, Mali-T860 via libhybris).
-The custom Qt shell is **Vixen** (current version **1.5.1**, defined in
+The custom Qt shell is **Vixen** (current version **1.5.2**, defined in
 `/opt/vixen-qt/src/shell-identity.h` and bumped with each shell iteration),
 including the apps, session scripts, power/lock handling, GPU client
 rendering, build environment and snapshot procedure.
 
-**Vixen 1.5.1** adds automated multi-distro dependency installation for
-builds and bundled apps, the full target-hardware installer with Wayland/GPU
-checks, desktop reversion and complete uninstall cleanup, and Settings UI
-customization (Status bar toggles, flat cardless rows/dividers, and the
-Interface label).
-
-**Vixen 1.5** adds Home organize mode (long-press reorder, randomized shake,
-inline unpin confirmation, swipe-right removal), the shared header filter/sort
-standard (`VixenHeaderFilter.qml`) used by the Apps screen, Quick Settings
-interactive gesture/overscroll/borderless toggles with USB data and Settings
-shortcut, wallpaper-luminance-aware light theming, and external Wayland host
-app discovery/launching (Settings → Install apps, mobile form-factor env,
-GTK fullscreen, oversized-app pan joystick and second-gesture exit
-confirmation). It also includes the complete 1.4.x feature set (dynamic
-aspect-aware scaling, lockscreen/Quick Settings status polish, global overlay
-motion and device power/connectivity integration).
+**Vixen 1.5.2** adds background music playback across lock/screen-off, an
+all-core CPU policy with efficiency-core parking when locked (removing the
+small-cores and force-max-clock debug options), portable system battery-gauge
+support, bluez/bluez-tools and audio-subsystem-agnostic dependency handling,
+the on-device build logger (`/var/log/vixen-build.log`), and dynamic DPI
+scaling with a live UI scaling option in Settings → Display.
 
 ## Documents
 
@@ -70,7 +60,7 @@ motion and device power/connectivity integration).
 | `/usr/local/sbin/start-vixen-qt` | tty1 entry point; rotates logs, starts session |
 | `/usr/local/sbin/start-vixen-qt-session` | Daemon/shell session manager |
 | `/usr/local/sbin/vixen-session-supervisor` | Python daemon supervisor |
-| `/usr/local/sbin/vixen-debugctl` | Runtime debug controls (small cores, max clock/brightness, USB data/charging, XFCE exit, reboot) |
+| `/usr/local/sbin/vixen-debugctl` | Runtime debug controls (max brightness, USB data/charging, boot logs, XFCE exit, reboot) |
 | `/usr/local/bin/headphone-daemon` | ACCDET jack → ALSA routing daemon |
 | `/usr/local/sbin/vixen-connectivity` | On-demand CONNSYS/WiFi/BT daemon and power control (preference-gated) |
 | `/opt/vixen-qt/apps/vixen-settings` | Settings backend detects `/dev/wmtdetect` so WiFi/BT toggles work while CONNSYS is powered down |
@@ -126,7 +116,7 @@ motion and device power/connectivity integration).
 - Seamless boot splash: recovery p1 initramfs hides kernel/console logs,
   unbinds fbcon and paints the Vixen boot splash (white new fox logo,
   Playfair Display Bold Italic "Vixen" wordmark in the active accent, white
-  `Version 1.5.1` line right-aligned below it) to both framebuffer pages; the
+  `Version 1.5.2` line right-aligned below it) to both framebuffer pages; the
   shell keeps that splash painted while QML loads, fades in "Powered by Vixen"
   and a small accent-colored loader, then crossfades the splash out while
   fading Home in. Splash variants cover all six accents in dark (pure black
@@ -206,13 +196,12 @@ motion and device power/connectivity integration).
   valid if external media is removed. Stored as absolute paths, applied live,
   persists across restarts. An **About** section above Debug
   lists OS name/version (`Nura edge · 3.18.119+ #25`), interface (`Vixen
-  1.5`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
+  1.5.2`), display resolution/measured refresh rate (720 × 1280 · 60.1 Hz),
   internal/SD storage capacities (14.6 GB / 29.8 GB), and CPU/GPU names
   (MediaTek MT6755V/CM ARM Cortex-A53 · ARM Mali-T860 MP2). A separate **Debug** submenu
-  (Settings → Debug tools) provides runtime-only test toggles: enable/disable
-  small cores (CPUs 0–3), force max brightness (shell-held override with saved
-  brightness restore), force max clockspeed (pin online cores to max),
-  disable USB data (RNDIS gadget off, charging kept), disable USB data and
+  (Settings → Debug tools) provides runtime-only test toggles: force max
+  brightness (shell-held override with saved brightness restore), disable USB
+  data (RNDIS gadget off, charging kept), disable USB data and
   charging, **Show boot/kernel logs** (persistent in `Vixen/vixen-shell.conf`,
   disables boot splash), **Disable USB networking** (switches the Android
   gadget to MTP-only and runs `/usr/local/bin/vixen-mtp`, retaining host MTP
@@ -275,20 +264,20 @@ motion and device power/connectivity integration).
   `QSG_RENDER_LOOP=basic` render loop for much lower frame jitter on the
   fbdev/libhybris pipeline, and the shell reuses one ACCDET evdev fd instead
   of reopening it every 500 ms. Session startup also applies runtime-only
-  tuning: HICA/PPM is fixed to the big cluster with small/LITTLE cores (0–3)
-  offline, HPS core hotplug disabled and all four big cores kept online with
-  dynamic `interactive` scaling (871 MHz idle floor under PPM `L_ONLY`, up to
-  1508 MHz under UI load; `target_loads=30` prevents 871↔1508 oscillation),
-  and the DSI MIPI PLL is retuned from stock 210 (~58.1 Hz) to 217
-  (~60.1 Hz scanout) via the mtkfb debugfs hook (persists across display
-  sleep/wake, reapplied on boot, no kernel/bootloader change). Clean Settings
+  tuning: all available cores are used while awake (stock HICA enabled, HPS
+  hotplug disabled, CPUs 0–7 online) with dynamic `interactive` scaling
+  (`target_loads=30` on MTK), and the DSI MIPI PLL is retuned from stock 210
+  (~58.1 Hz) to 217 (~60.1 Hz scanout) via the mtkfb debugfs hook (persists
+  across display sleep/wake, reapplied on boot, no kernel/bootloader change). Clean Settings
   drag measures 60.07 fps, 16.7 ms median, 17.3 ms p90, 18.0 ms max, zero
   gaps >19 ms during the drag, holding 1508 MHz while scrolling and idling at
   871 MHz (vs ~30–45 fps/33 ms gaps when HPS offlined cores, and ~44 fps /
   34 ms p90 before the earlier render-loop/ACCDET fixes). Stock USB boost can
   still request max frequency while USB-connected. Screen-off power now does
-  real display blanking through `/sys/class/graphics/fb0/blank`, leaves only
-  CPU4 online (HPS disabled), keeps CONNSYS unpowered when WiFi/BT are off,
+  real display blanking through `/sys/class/graphics/fb0/blank`, parks
+  performance cores while keeping efficiency cores online (non-big.LITTLE
+  systems are left to the kernel scheduler), keeps CONNSYS unpowered when
+  WiFi/BT are off,
   loads the SPM PCM firmware (kernel #25), and on battery runs
   `vixen-suspend` (`echo mem > /sys/power/state`) so the SoC enters
   suspend-to-RAM instead of staying in DPIDLE; charging/USB keeps the suspend

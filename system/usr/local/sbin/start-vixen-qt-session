@@ -160,7 +160,9 @@ for n in pipewire wireplumber pipewire-pulse; do
 done
 pkill -f '/usr/local/bin/headphone-daemon' 2>/dev/null || true
 sleep 0.3
-rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pulse/native"
+if command -v pipewire >/dev/null 2>&1; then
+    rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock"
+fi
 
 if command -v amixer >/dev/null 2>&1; then
     # Speaker output path (stock mixer_paths speaker_output).
@@ -196,22 +198,30 @@ fi
         done
         pkill -f '/usr/local/bin/headphone-daemon' 2>/dev/null || true
         sleep 0.3
-        rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pulse/native"
+        if command -v pipewire >/dev/null 2>&1; then
+    rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock"
+fi
         sleep 1 &
         wait $! 2>/dev/null || true
     done
 ) &
 SUP_PID=$!
-i=0
-while [ ! -S "$RUNTIME/pipewire-0" ] && [ "$i" -lt 200 ]; do
-    kill -0 "$SUP_PID" 2>/dev/null || break
-    sleep 0.1
-    i=$((i + 1))
-done
-if [ -S "$RUNTIME/pipewire-0" ]; then
-    echo "[session] pipewire socket ready"
+if command -v pipewire >/dev/null 2>&1 || command -v pulseaudio >/dev/null 2>&1; then
+    i=0
+    while [ ! -S "$RUNTIME/pipewire-0" ] && [ ! -S "$RUNTIME/pulse/native" ] && [ "$i" -lt 200 ]; do
+        kill -0 "$SUP_PID" 2>/dev/null || break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    if [ -S "$RUNTIME/pipewire-0" ]; then
+        echo "[session] pipewire socket ready"
+    elif [ -S "$RUNTIME/pulse/native" ]; then
+        echo "[session] pulseaudio socket ready"
+    else
+        echo "[session] warning: no session audio socket ready; continuing"
+    fi
 else
-    echo "[session] warning: pipewire socket not ready; continuing"
+    echo "[session] no supported audio server found; continuing without session audio daemon"
 fi
 
 # Mali/libhybris EGL/GLES on fbdev + Qt Quick Wayland compositor shell.
@@ -227,56 +237,44 @@ export QT_QPA_EGLFS_FORCE888=1
 export QT_WAYLAND_SERVER_BUFFER_INTEGRATION=shm-emulation-server
 export QT_IM_MODULE=qtvirtualkeyboard
 
-# Runtime responsiveness/power tuning (no boot/kernel image changes):
-# - Force the MTK HICA cluster policy to L_ONLY (4x big cores) and wait for
-#   the cluster switch, then disable HPS hotplug and keep the four big cores
-#   online. The small/LITTLE cluster (CPUs 0-3) stays offline.
-# - Leave cpufreq dynamic with the interactive governor (286-1508 MHz policy
-#   range; PPM's L_ONLY state enforces an 871 MHz floor while idle). Retune
-#   target_loads from stock 90 to 30 so UI scrolling ramps to 1.5 GHz and
-#   holds there smoothly instead of oscillating between 871 MHz and 1.5 GHz
-#   (which caused periodic dropped frames); idle still scales back to
-#   871 MHz. hispeed_freq is pinned to the big-core max explicitly.
-# - Retune the DSI MIPI PLL from stock 210 (~58.1 Hz scanout) to 217
-#   (~60.1 Hz) via the mtkfb debugfs hook. This mutates the live LCM params,
-#   so it persists across display sleep/wake and is only needed after boot.
+# CPU policy: use all available cores (no MTK L_ONLY cluster restriction, no
+# small-core/hotplug offlining). Re-enable the stock HICA algorithm where
+# present, keep HPS disabled so cores stay online, online every present CPU and
+# leave dynamic interactive cpufreq in place. No boot/kernel image changes.
 if [ -w /proc/ppm/policy/hica_power_state ]; then
-    echo 1 > /proc/ppm/policy/hica_power_state 2>/dev/null || true
-    i=0
-    while [ "$i" -lt 40 ]; do
-        if [ "$(cat /sys/devices/system/cpu/cpu4/online 2>/dev/null)" = "1" ] && \
-           [ "$(cat /sys/devices/system/cpu/cpu0/online 2>/dev/null)" = "0" ]; then
-            break
-        fi
-        sleep 0.05
-        i=$((i + 1))
-    done
+    echo -1 > /proc/ppm/policy/hica_power_state 2>/dev/null || true
 fi
 if [ -w /proc/hps/enabled ]; then
     echo 0 > /proc/hps/enabled 2>/dev/null || true
 fi
-for c in 4 5 6 7; do
-    if [ -e "/sys/devices/system/cpu/cpu$c/online" ] && \
-       [ "$(cat "/sys/devices/system/cpu/cpu$c/online" 2>/dev/null)" = "0" ]; then
-        echo 1 > "/sys/devices/system/cpu/cpu$c/online" 2>/dev/null || true
-    fi
-done
-for c in 4 5 6 7; do
-    maxf=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq" 2>/dev/null)
-    minf=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_min_freq" 2>/dev/null)
-    if [ -n "$maxf" ] && [ -n "$minf" ]; then
-        echo "$maxf" > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq" 2>/dev/null || true
-        echo "$minf" > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_min_freq" 2>/dev/null || true
-        echo interactive > "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_governor" 2>/dev/null || true
+for d in /sys/devices/system/cpu/cpu[0-9]*; do
+    [ -d "$d" ] || continue
+    if [ -e "$d/online" ] && [ "$(cat "$d/online" 2>/dev/null)" = "0" ]; then
+        echo 1 > "$d/online" 2>/dev/null || true
     fi
 done
 INT_GOV=/sys/devices/system/cpu/cpufreq/interactive
-if [ -w "$INT_GOV/target_loads" ]; then
-    echo 30 > "$INT_GOV/target_loads" 2>/dev/null || true
-fi
-bigmax=$(cat /sys/devices/system/cpu/cpu4/cpufreq/cpuinfo_max_freq 2>/dev/null)
-if [ -n "$bigmax" ] && [ -w "$INT_GOV/hispeed_freq" ]; then
-    echo "$bigmax" > "$INT_GOV/hispeed_freq" 2>/dev/null || true
+if [ -d "$INT_GOV" ]; then
+    # MTK interactive tuning only when this kernel exposes it; other target
+    # hardware keeps its stock scheduler/governor policy.
+    for d in /sys/devices/system/cpu/cpu[0-9]*; do
+        dir="$d/cpufreq"
+        [ -d "$dir" ] || continue
+        maxf=$(cat "$dir/cpuinfo_max_freq" 2>/dev/null)
+        minf=$(cat "$dir/cpuinfo_min_freq" 2>/dev/null)
+        if [ -n "$maxf" ] && [ -n "$minf" ]; then
+            echo "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
+            echo "$minf" > "$dir/scaling_min_freq" 2>/dev/null || true
+            echo interactive > "$dir/scaling_governor" 2>/dev/null || true
+        fi
+    done
+    if [ -w "$INT_GOV/target_loads" ]; then
+        echo 30 > "$INT_GOV/target_loads" 2>/dev/null || true
+    fi
+    bigmax=$(cat /sys/devices/system/cpu/cpu4/cpufreq/cpuinfo_max_freq 2>/dev/null)
+    if [ -n "$bigmax" ] && [ -w "$INT_GOV/hispeed_freq" ]; then
+        echo "$bigmax" > "$INT_GOV/hispeed_freq" 2>/dev/null || true
+    fi
 fi
 MIPI_MARKER=/run/vixen-mipi-clk-217
 if [ ! -e "$MIPI_MARKER" ] && [ -w /sys/kernel/debug/mtkfb ]; then

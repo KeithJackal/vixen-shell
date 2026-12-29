@@ -8,6 +8,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
+#include "vixen-display.h"
 #include "vixen-paths.h"
 #include <qqml.h>
 
@@ -23,8 +24,10 @@ int main(int argc, char *argv[])
     qmlRegisterType<TerminalView>("VixenTerminal", 1, 0, "TerminalView");
 
     TerminalBackend terminal;
+    VixenDisplay display;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Terminal"), &terminal);
+    engine.rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
 
     const QString qmlPath = qEnvironmentVariable(
         "VIXEN_TERMINAL_QML", VixenPaths::dataPath(QStringLiteral("apps/terminal.qml")));

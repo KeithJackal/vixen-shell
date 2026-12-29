@@ -2,9 +2,17 @@
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
 case "$1" in
-    up)   wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 ;;
-    down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 ;;
+    up)   delta="5%+"; pdelta="+5%"; action="raise" ;;
+    down) delta="5%-"; pdelta="-5%"; action="lower" ;;
+    *) exit 2 ;;
 esac
+if command -v wpctl >/dev/null 2>&1 && { [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || ! command -v pactl >/dev/null 2>&1; }; then
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ "$delta" >/dev/null 2>&1
+elif command -v pactl >/dev/null 2>&1; then
+    pactl set-sink-volume @DEFAULT_SINK@ "$pdelta" >/dev/null 2>&1
+elif command -v amixer >/dev/null 2>&1; then
+    amixer -q -c 0 sset Master "$delta" >/dev/null 2>&1
+fi
 if [ ! -p /tmp/volume-osd-fifo ]; then
     DISPLAY=:0 GDK_SCALE=1 /usr/bin/python3 /usr/local/bin/volume-osd >/dev/null 2>&1 &
     i=0

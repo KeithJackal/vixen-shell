@@ -13,6 +13,9 @@ import QtQuick
  *  - 9:16  (720x1280): scale matches the device, logical size = base size.
  *  - 9:21  (narrow/tall): width scale wins; logicalHeight grows (> base), so
  *    layouts/list viewports expand vertically.
+ *  - High-DPI portrait panels: automatic DPI scaling (detected DPI / 330
+ *    baseline) keeps elements at the test-hardware physical size, so the
+ *    logical canvas grows horizontally/vertically instead of inflating UI.
  *  - 16:9  (wide/widen): height scale wins; logicalWidth grows (> base).
  *    The shell anchors its phone-width content column in the centre and fills
  *    the outer gutters with the theme background.
@@ -55,12 +58,37 @@ QtObject {
     property real nearSquareMin: 0.75
     property real nearSquareMax: 1.35
 
+    // Dynamic DPI scaling (VixenDisplay is a context property in the shell and
+    // every bundled app; fall back to the classic fit scale if unavailable).
+    property bool autoDpiScaling: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                                  ? VixenDisplay.autoDpiScaling : true
+    property real screenDpi: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                             ? VixenDisplay.screenDpi : 0
+    property real baselineDpi: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                               ? VixenDisplay.baselineDpi : 330
+    property real userScale: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                             ? VixenDisplay.uiScalePercent / 100.0 : 1.0
+
     // Smooth transition for layout scaling changes (live window resize).
     property bool transitionsEnabled: true
     property int transitionDuration: 170
 
-    readonly property real targetScale: Math.max(0.01,
+    // Fit scale of the authored 720-wide design space (kept as the fallback
+    // when DPI is not reported or automatic DPI scaling is disabled).
+    readonly property real fitScale: Math.max(0.01,
         Math.min(windowWidth / baseWidth, windowHeight / baseHeight))
+    // Physical display DPI relative to the YMP-A1 330 DPI test-hardware
+    // baseline. Desktop/low-DPI screens (<200 DPI) keep the classic fit scale.
+    readonly property real detectedDpiScale: (screenDpi >= 200 && screenDpi <= 1200 && baselineDpi > 0)
+                                             ? screenDpi / baselineDpi : 0
+    // Keep the authored design fitting when the physical panel is smaller,
+    // but do not inflate elements on high-DPI panels beyond their baseline
+    // physical size.
+    readonly property real baseScale: (autoDpiScaling && detectedDpiScale > 0)
+                                      ? Math.min(fitScale, detectedDpiScale)
+                                      : fitScale
+    readonly property real clampedUserScale: Math.max(0.5, Math.min(2.0, userScale))
+    readonly property real targetScale: Math.max(0.01, baseScale * clampedUserScale)
     readonly property real targetLogicalWidth: windowWidth / targetScale
     readonly property real targetLogicalHeight: windowHeight / targetScale
 
@@ -78,10 +106,11 @@ QtObject {
     readonly property bool tallDisplay: aspectRatio < (baseWidth / (baseHeight + statusBarHeight)) - 0.001
     readonly property bool wideDisplay: aspectRatio > nearSquareMax
 
-    // Horizontal content spanning is only used for near-square displays and
-    // only when the app allows it.  Wide displays always anchor the 720-wide
-    // content column in the centre.
-    readonly property bool allowHorizontalSpan: widerThanBase && nearSquare
+    // Horizontal content spanning is used for near-square/portrait displays
+    // (including portrait high-DPI panels whose logical width exceeds 720)
+    // when the app allows it. Wide landscape displays keep the 720-wide
+    // content column anchored in the centre.
+    readonly property bool allowHorizontalSpan: widerThanBase && !wideDisplay
         && horizontalSpan !== "block"
 
     readonly property real targetContentWidth: allowHorizontalSpan

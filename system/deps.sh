@@ -21,9 +21,9 @@ RUNTIME_PKGS_apk=(
     qt6-qtbase qt6-qtbase-wayland qt6-qtdeclarative qt6-qtwayland
     qt6-qtvirtualkeyboard qt6-qtsvg qt6-qtshadertools qt6-qtimageformats
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad
-    gst-plugins-ugly gst-plugin-pipewire gstreamer-tools libtag
+    gst-plugins-ugly gstreamer-tools libtag
     python3 py3-gobject3 gtk+3.0 webkit2gtk-4.1
-    pipewire wireplumber pipewire-pulse alsa-utils bluez dbus elogind networkmanager
+    alsa-utils bluez bluez-tools dbus elogind networkmanager
 )
 
 BUILD_PKGS_apt=(
@@ -42,11 +42,11 @@ RUNTIME_PKGS_apt=(
     qml6-module-qtwayland-compositor qml6-module-qtquick-virtualkeyboard
     qt6-svg-plugins qt6-image-formats-plugins
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good
-    gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-pipewire gstreamer1.0-tools
+    gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-tools
     'libtag2|libtag1v5'
     python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
     'libgtk-3-0t64|libgtk-3-0'
-    pipewire wireplumber pipewire-pulse alsa-utils bluez dbus elogind network-manager
+    alsa-utils bluez bluez-tools dbus elogind network-manager
 )
 
 BUILD_PKGS_pacman=(
@@ -58,7 +58,7 @@ RUNTIME_PKGS_pacman=(
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad
     gst-plugins-ugly taglib
     python python-gobject gtk3 webkit2gtk-4.1
-    pipewire wireplumber pipewire-pulse alsa-utils bluez dbus networkmanager
+    alsa-utils bluez bluez-tools dbus networkmanager
 )
 
 BUILD_PKGS_dnf=(
@@ -71,7 +71,7 @@ RUNTIME_PKGS_dnf=(
     gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good
     gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free taglib
     python3 python3-gobject gtk3 webkit2gtk4.1
-    pipewire wireplumber pipewire-pulseaudio alsa-utils bluez dbus NetworkManager
+    alsa-utils bluez bluez-tools dbus NetworkManager
 )
 
 BUILD_PKGS_zypper=(
@@ -88,7 +88,7 @@ RUNTIME_PKGS_zypper=(
     gstreamer gstreamer-plugins-base gstreamer-plugins-good
     gstreamer-plugins-bad gstreamer-plugins-ugly taglib
     python3 python3-gobject python3-gobject-Gdk gtk3 webkit2gtk-4.1
-    pipewire wireplumber pipewire-pulseaudio alsa-utils bluez dbus NetworkManager
+    alsa-utils bluez bluez-tools dbus NetworkManager
 )
 
 BUILD_PKGS_xbps=(
@@ -101,8 +101,23 @@ RUNTIME_PKGS_xbps=(
     gstreamer1 gst-plugins-base1 gst-plugins-good1 gst-plugins-bad1
     gst-plugins-ugly1 taglib
     python3 python3-gobject gtk+3 webkit2gtk webkit2gtk4.1
-    pipewire wireplumber pipewire-pulse alsa-utils bluez dbus elogind NetworkManager
+    alsa-utils bluez bluez-tools dbus elogind NetworkManager
 )
+
+# Audio server packages are selected dynamically so PipeWire and PulseAudio
+# installations never conflict (e.g. pipewire-pulse vs pulseaudio packages).
+AUDIO_PIPEWIRE_apk=(pipewire wireplumber pipewire-pulse gst-plugin-pipewire)
+AUDIO_PULSE_apk=(pulseaudio pulseaudio-utils)
+AUDIO_PIPEWIRE_apt=(pipewire wireplumber pipewire-pulse gstreamer1.0-pipewire)
+AUDIO_PULSE_apt=(pulseaudio pulseaudio-utils)
+AUDIO_PIPEWIRE_pacman=(pipewire wireplumber pipewire-pulse)
+AUDIO_PULSE_pacman=(pulseaudio)
+AUDIO_PIPEWIRE_dnf=(pipewire wireplumber pipewire-pulseaudio)
+AUDIO_PULSE_dnf=(pulseaudio pulseaudio-utils)
+AUDIO_PIPEWIRE_zypper=(pipewire wireplumber pipewire-pulseaudio)
+AUDIO_PULSE_zypper=(pulseaudio pulseaudio-utils)
+AUDIO_PIPEWIRE_xbps=(pipewire wireplumber pipewire-pulse)
+AUDIO_PULSE_xbps=(pulseaudio)
 
 verify_apps() {
     local failed=0 qml_ok=0 base
@@ -161,11 +176,19 @@ verify_apps() {
 
     local -a helpers_missing=()
     local c
-    for c in nmcli bluetoothctl wpctl amixer; do
+    for c in nmcli bluetoothctl amixer; do
         command -v "$c" >/dev/null 2>&1 || helpers_missing+=("$c")
     done
+    local audio_client=""
+    if command -v wpctl >/dev/null 2>&1; then
+        audio_client="wpctl"
+    elif command -v pactl >/dev/null 2>&1; then
+        audio_client="pactl"
+    else
+        helpers_missing+=("wpctl or pactl")
+    fi
     if [ "${#helpers_missing[@]}" -eq 0 ]; then
-        echo "[vixen-deps] app check Settings/audio helpers (nmcli, bluetoothctl, wpctl, amixer): OK"
+        echo "[vixen-deps] app check Settings/audio helpers (nmcli, bluetoothctl, $audio_client, amixer): OK"
     else
         echo "[vixen-deps] app check Settings/audio helpers: MISSING ${helpers_missing[*]}" >&2
         failed=1
@@ -218,16 +241,6 @@ case "$PM" in
     *)      echo "[vixen-deps] no supported package manager found; skipping $MODE dependency check" >&2; exit 0 ;;
 esac
 
-declare -a WANT=()
-VERIFY_APPS=0
-case "$MODE" in
-    build) WANT=("${BUILD_PKGS[@]}") ;;
-    runtime) WANT=("${RUNTIME_PKGS[@]}") ;;
-    apps) WANT=("${RUNTIME_PKGS[@]}"); VERIFY_APPS=1 ;;
-    all) WANT=("${BUILD_PKGS[@]}" "${RUNTIME_PKGS[@]}"); VERIFY_APPS=1 ;;
-    *) echo "usage: $0 [build|runtime|apps|all]" >&2; exit 2 ;;
-esac
-
 is_installed() {
     local pkg="$1"
     case "$PM" in
@@ -252,6 +265,73 @@ is_available() {
         *) return 1 ;;
     esac
 }
+
+
+detect_audio_backend() {
+    local forced="${VIXEN_AUDIO_BACKEND:-auto}"
+    case "$forced" in
+        pipewire|pulseaudio|alsa) echo "$forced"; return ;;
+    esac
+    local info=""
+    if command -v pactl >/dev/null 2>&1; then
+        info="$(pactl info 2>/dev/null || true)"
+        if printf '%s\n' "$info" | grep -qiE '^Server Name:.*PipeWire'; then
+            echo pipewire; return
+        fi
+        if printf '%s\n' "$info" | grep -qiE '^Server Name:.*pulseaudio'; then
+            echo pulseaudio; return
+        fi
+    fi
+    if pgrep -x pipewire >/dev/null 2>&1; then echo pipewire; return; fi
+    if pgrep -x pulseaudio >/dev/null 2>&1; then echo pulseaudio; return; fi
+    local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    if [ -S "$runtime/pipewire-0" ]; then echo pipewire; return; fi
+    if [ -S "$runtime/pulse/native" ] && ! is_installed pipewire; then
+        echo pulseaudio; return
+    fi
+    if is_installed pipewire || is_installed pipewire-pulse || is_installed pipewire-pulseaudio; then
+        echo pipewire; return
+    fi
+    if is_installed pulseaudio; then echo pulseaudio; return; fi
+    echo pipewire
+}
+
+AUDIO_BACKEND="$(detect_audio_backend)"
+AUDIO_PKGS=()
+if [ "$AUDIO_BACKEND" = "pulseaudio" ]; then
+    case "$PM" in
+        apk)    AUDIO_PKGS=("${AUDIO_PULSE_apk[@]}") ;;
+        apt)    AUDIO_PKGS=("${AUDIO_PULSE_apt[@]}") ;;
+        pacman) AUDIO_PKGS=("${AUDIO_PULSE_pacman[@]}") ;;
+        dnf)    AUDIO_PKGS=("${AUDIO_PULSE_dnf[@]}") ;;
+        zypper) AUDIO_PKGS=("${AUDIO_PULSE_zypper[@]}") ;;
+        xbps)   AUDIO_PKGS=("${AUDIO_PULSE_xbps[@]}") ;;
+    esac
+elif [ "$AUDIO_BACKEND" = "pipewire" ]; then
+    case "$PM" in
+        apk)    AUDIO_PKGS=("${AUDIO_PIPEWIRE_apk[@]}") ;;
+        apt)    AUDIO_PKGS=("${AUDIO_PIPEWIRE_apt[@]}") ;;
+        pacman) AUDIO_PKGS=("${AUDIO_PIPEWIRE_pacman[@]}") ;;
+        dnf)    AUDIO_PKGS=("${AUDIO_PIPEWIRE_dnf[@]}") ;;
+        zypper) AUDIO_PKGS=("${AUDIO_PIPEWIRE_zypper[@]}") ;;
+        xbps)   AUDIO_PKGS=("${AUDIO_PIPEWIRE_xbps[@]}") ;;
+    esac
+fi
+if [ "${#AUDIO_PKGS[@]}" -gt 0 ]; then
+    echo "[vixen-deps] audio subsystem: $AUDIO_BACKEND (${AUDIO_PKGS[*]})"
+else
+    echo "[vixen-deps] audio subsystem: $AUDIO_BACKEND (alsa-utils only)"
+fi
+
+declare -a WANT=()
+VERIFY_APPS=0
+case "$MODE" in
+    build) WANT=("${BUILD_PKGS[@]}") ;;
+    runtime) WANT=("${RUNTIME_PKGS[@]}" "${AUDIO_PKGS[@]}") ;;
+    apps) WANT=("${RUNTIME_PKGS[@]}" "${AUDIO_PKGS[@]}"); VERIFY_APPS=1 ;;
+    all) WANT=("${BUILD_PKGS[@]}" "${RUNTIME_PKGS[@]}" "${AUDIO_PKGS[@]}"); VERIFY_APPS=1 ;;
+    *) echo "usage: $0 [build|runtime|apps|all]" >&2; exit 2 ;;
+esac
 
 declare -a MISSING=()
 for spec in "${WANT[@]}"; do

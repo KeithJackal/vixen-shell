@@ -12,6 +12,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QUrl>
+#include "vixen-display.h"
 #include "vixen-paths.h"
 #include <QDebug>
 #include <QTimer>
@@ -26,6 +27,7 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QStringLiteral("Vixen"));
 
     MusicBackend music;
+    VixenDisplay display;
 
     const QUrl qmlUrl = QUrl::fromLocalFile(qEnvironmentVariable(
         "VIXEN_MUSIC_QML", VixenPaths::dataPath(QStringLiteral("apps/music.qml"))));
@@ -49,6 +51,7 @@ int main(int argc, char *argv[])
             return;
         engine = new QQmlEngine;
         engine->rootContext()->setContextProperty(QStringLiteral("Music"), &music);
+        engine->rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
         QQmlComponent component(engine);
         component.loadUrl(qmlUrl);
         if (component.isError()) {

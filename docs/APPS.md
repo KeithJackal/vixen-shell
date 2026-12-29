@@ -30,12 +30,18 @@ compiled Qt app.
 ### Dynamic scaling rules
 
 Each bundled QML app wraps its UI in a uniformly scaled `appCanvas` driven by
-the shared `qml/VixenViewport.qml` (base 720x1214 below the shell status bar).
-`vixenHorizontalSpan` is the per-app override: `"allow"` permits horizontal
-content spanning on near-square displays, `"block"` keeps the 720-wide column
-centred (Music and Settings use `block`; Files, Notes, Terminal and Browser
-allow spanning). App windows receive the full physical viewport size via
-Wayland xdg configure and rescale live on compositor resize.
+the shared `qml/VixenViewport.qml` (base 720x1214 below the shell status bar)
+and the shared `VixenDisplay` context object (new `src/vixen-display.{h,cpp}`):
+detected display DPI (env `VIXEN_SCREEN_DPI`, Qt >=200 DPI, EDID, Android
+`ro.sf.lcd_density`; unreported panels keep fitted scaling), auto DPI scaling
+relative to the 330 DPI test-hardware baseline, and user `uiScalePercent`
+(75–125) persisted in `Vixen/vixen-settings` (`autoDpiScaling`,
+`uiScalePercent`). `vixenHorizontalSpan` is the per-app override: `"allow"`
+permits horizontal content spanning on near-square and portrait high-DPI
+displays, `"block"` keeps the 720-wide column centred (Music and Settings use
+`block`; Files, Notes, Terminal and Browser allow spanning). App windows
+receive the full physical viewport size via Wayland xdg configure and rescale
+live on compositor resize or scaling changes.
 
 ## 2. Universal app control D-Bus interface
 
@@ -74,6 +80,10 @@ compositor.
 
 ### Backend (`musicbackend.h/.cpp`)
 
+- Background playback: while the screen is locked/off and any ALSA playback
+  PCM substream is `RUNNING`/`DRAINING`, `vixen-suspend` defers suspend-to-RAM
+  so Music keeps playing on battery (the CPU4 screen-off policy stays active);
+  normal suspend resumes once playback pauses/stops.
 - GStreamer: `playbin` with `pipewiresink` (falls back to `autoaudiosink`);
   audio flag only; EOS advances queue respecting loop mode; 200 ms poll timer
   updates position/duration/playing state.
@@ -247,26 +257,26 @@ card backgrounds.
   Back closes the submenu instead of exiting Settings; `CloseApp` returns
   false. With the submenu closed, back uses normal system exit behavior.
 - Debug submenu backend: polls runtime hardware/tmpfs state into
-  `debugSmallCores` (CPU0 online), `debugForceMaxBrightness` (marker
-  `/run/vixen-debug/max-brightness`), `debugForceMaxClock`
-  (`/run/vixen-debug/max-clock`), `debugUsbDataDisabled`
-  (`/sys/class/android_usb/android0/enable == 0`) and
+  `debugForceMaxBrightness` (marker `/run/vixen-debug/max-brightness`),
+  `debugUsbDataDisabled` (`/sys/class/android_usb/android0/enable == 0`) and
   `debugUsbChargingDisabled` (`/run/vixen-debug/usb-charging-disabled`).
   Actions call `/usr/local/sbin/vixen-debugctl` through `runDebugCtl()`:
-  `setDebugSmallCores(enabled)` (`smallcores on|off`), `setDebugForceMaxBrightness`
-  (`maxbrightness on|off` + shell `RefreshDebug`), `setDebugForceMaxClock`
-  (`maxclock on|off`), `setDebugUsbMode("normal"|"data"|"alloff")` (`usb
+  `setDebugForceMaxBrightness` (`maxbrightness on|off` + shell `RefreshDebug`),
+  `setDebugUsbMode("normal"|"data"|"alloff")` (`usb
   normal|data-off|data-charging-off`), `setDebugBootLogs(enabled)` (`bootlogs
   on|off`, persistent), `setDebugUsbNetworkingDisabled(disabled)` (`usb-network
   off|on`, MTP-only gadget), `debugSoftReboot()` (`softreboot`),
   `debugExitToXfce()` (`xfce`) and `debugReboot()` (shell `Reboot`, helper
-  `reboot` fallback). Except `bootLogs`, debug state is runtime-only (tmpfs
-  `/run/vixen-debug`, cleared on reboot) and never touches user theme data.
+  `reboot` fallback). The small-cores and force-max-clockspeed debug options
+  were removed (all cores are used by default; max-clock caused screen
+  corruption on target hardware). Except `bootLogs`, debug state is
+  runtime-only (tmpfs `/run/vixen-debug`, cleared on reboot) and never touches
+  user theme data.
 - About info (`loadAboutInfo()` at construction, `about*` CONSTANT or
   properties): OS from `/etc/os-release` (`PRETTY_NAME`) plus
   `/proc/sys/kernel/osrelease` and kernel build number from `/proc/version`
   (`Vixen edge · 3.18.119+ #22`); custom shell name/version from
-  `shell-identity.h` (`Vixen 1.5.1`). Target hardware uses
+  `shell-identity.h` (`Vixen 1.5.2`). Target hardware uses
   `/sys/class/graphics/fb0/modes` for resolution and measures refresh once with
   `DISP_IOCTL_WAIT_FOR_VSYNC` on `/dev/mtk_disp_mgr` (60.1 Hz); generic
   desktops fall back to `QScreen` geometry × devicePixelRatio, then
@@ -281,7 +291,10 @@ card backgrounds.
   DRM sysfs `/sys/class/drm/card*/device` + `pci.ids`, and vendor/driver
   fallback (host e.g. `AMD Radeon RX 6600 XT`).
 - Polls every 1.5 s: battery capacity/status/health/technology/temp/voltage/
-  current/power source from `/sys/class/power_supply`; brightness from
+  current/power source from the system battery gauge under
+  `/sys/class/power_supply` (auto-detects `BAT0`/`BAT1`/`battery` by `type ==
+  Battery`; falls back to `charge_now/charge_full`, `energy_now/energy_full` or
+  `charge_counter/charge_full` when `capacity` is absent); brightness from
   backlight sysfs; idle timeout from QSettings `Vixen/vixen-shell`; Wi-Fi/Bluetooth
   availability from `/sys/class/net/wlan*`, `/sys/class/bluetooth/hci*` and
   `/sys/class/rfkill/*`. Wi-Fi radio state is read via NetworkManager system
@@ -406,8 +419,11 @@ card backgrounds.
     buttons. All new rows/cards/buttons use shared palette tokens and 4 px
     corners; explanatory unavailable note only when neither radio is present.
   - Display: brightness percentage + larger Slider (5–100, accent fill/knob,
-    44 px handle) and screen timeout chips (30 s / 1 min / 2 min / 5 min /
-    10 min / Never; 72 px tall).
+    44 px handle), screen timeout chips (30 s / 1 min / 2 min / 5 min /
+    10 min / Never; 72 px tall), and **UI scaling** controls: **Automatic DPI
+    scaling** toggle (shows detected DPI or unreported fallback) + **UI scale**
+    slider (75–125%) bound live to `VixenDisplay` (`autoDpiScaling`,
+    `uiScalePercent` in `Vixen/vixen-settings`).
   - Battery: vertical battery icon on the left (134 px wide, body 262 px
     tall, 10 px left/right padding around the icon, percentage centered inside
     the accent fill that rises from the bottom) and a 2-column stats grid to
@@ -422,15 +438,15 @@ card backgrounds.
     accented backgrounds/elements with dark text.
   - About: section header (30 px title + accent divider) above Debug with
     InfoCell rows: OS (`aboutOsName · aboutOsVersion`), Interface
-    (`Vixen 1.5.1`), Resolution, Refresh rate, Internal storage, External
+    (`Vixen 1.5.2`), Resolution, Refresh rate, Internal storage, External
     storage (SD card), CPU, GPU.
   - Debug: a separate full-page submenu opened from the bottom "Debug"
     section ("Debug tools" card). The submenu has its own header (title + Back
-    button) and palette-styled 4 px cards: Restore default desktop (confirmed;
-    uninstalls Vixen boot integration and reboots into the recorded default
-    desktop), Show boot/kernel logs (persistent),
-    Enable small cores, Force max brightness, Force max clockspeed, Disable USB
-    data, Disable USB data and charging, Disable USB networking (MTP only),
+    button) and palette-styled 4 px cards: Restore default desktop (two-step
+    confirmed; uninstalls Vixen and deletes all data, rebooting into the
+    recorded default desktop), Show boot/kernel logs (persistent),
+    Force max brightness, Disable USB data, Disable USB data and charging,
+    Disable USB networking (MTP only),
     plus action rows for Soft reboot shell, Exit custom shell and enter XFCE
     desktop and Reboot device. Soft reboot/Exit/Reboot require confirmation in
     a dialog. The main Display brightness slider is disabled while

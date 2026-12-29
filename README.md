@@ -14,7 +14,7 @@ We've got a discord channel set up for this, you can grab the invite [here](http
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.5.1** (`src/shell-identity.h`).
+Current version: **Vixen 1.5.2** (`src/shell-identity.h`).
 
 ## Socials and external contact
 
@@ -26,76 +26,46 @@ Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 
 ## Release notes
 
-New in 1.5.1:
-- **Target-hardware installation and reversion:** `install.sh` provides a
-  full installation flow with a disclaimer, Wayland/GPU compatibility checks,
-  boot-splash PNG/raw asset installation, tty1 desktop profile relocation and
-  backup state under `/var/lib/vixen-install`. Settings → Debug → **Restore
-  default desktop** (or `install.sh --uninstall`) restores the chosen desktop
-  environment; the Debug action now uses a second confirmation warning and
-  removes all Vixen runtime files, helper scripts/hooks, auto-installed
-  packages, configs, caches, logs, wallpapers, notes and residual files while
-  preserving pre-existing platform helpers and the restored desktop profile.
-- **Automatic dependency installation:** `system/deps.sh` detects
-  apk/apt/pacman/dnf/zypper/xbps package managers and installs missing build,
-  runtime and bundled-app dependencies with retries (and `sudo` when needed).
-  `build.sh` checks build dependencies before compiling and app runtime
-  dependencies afterwards; Music GStreamer elements, Browser PyGObject/GTK3/
-  WebKit2GTK 4.1, settings/audio helpers and Qt/QML modules are verified.
-- **Space cleanup:** after a full installation, `system/cleanup.sh` removes
-  no-longer-needed residual build outputs, package-manager caches and
-  auto-installed build-only dependencies while keeping runtime/app packages,
-  kernel modules/extras and live user settings.
-- **Status bar customisation:** new Settings → **Status bar** category with
-  independent **Show battery percentage** and **Show volume indicator**
-  toggle switches. Both default to on, persist in `Vixen/vixen-shell`, and
-  update the shell status bar live.
-- **Settings UI polish:** flat button/shortcut and wireless scan rows without
-  card backgrounds, thin grey dividers between scan entries (dark grey in the
-  white/light theme), and a thin accent divider between the Wi-Fi and
-  Bluetooth toggles; card backgrounds remain only for Background shade and
-  Screen timeout choices. About now labels the shell version as **Interface**.
-
-New in 1.5:
-- **Home organize mode:** long-press a Home shortcut to enter reorder mode with
-  a per-row randomized shake, drag reordering, inline unpin confirmation,
-  swipe-right removal with staggered lift animation, and tap-outside to lock
-  the new order. Pin/unpin prompts handle a full Home screen, and Settings →
-  Home / Apps can change the number of Home shortcuts (1–7) or reset the layout.
-- **Apps screen and shared header filter:** new `VixenHeaderFilter.qml`
-  standard provides the inline expanding header/filter dropdown used by the
-  Apps screen sort menu (Name, Pinned, Recently added); App list, pin badges
-  and scroll position stay aligned while sorting.
-- **Quick Settings gestures and controls:** progress-driven pull-down sheet,
-  swipe up outside the card or on its pill to close, downward overscroll
-  stretch, borderless toggles, USB data toggle and a Settings shortcut. Cached
-  layers keep the shade and battery/charge animations smooth.
-- **External Wayland host apps:** Settings → Home / Apps → **Install apps**
-  discovers compatible external Wayland `.desktop` entries in a background
-  thread, looks up their icons and persists selections in `addedHostApps`.
-  Host apps launch Wayland-only with GTK fullscreen/no-titlebar handling,
-  oversized desktop app pan joystick (skipped for mobile apps), second-gesture
-  back/home exit confirmation, and mobile form-factor reporting
-  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
-  `QT_SCALE_FACTOR=2.0`, Breeze Qt Quick Controls style when available) so
-  adaptive apps such as KDE Discover use their phone layout.
-- **Theme and lockscreen polish:** wallpaper luminance detection in C++
-  (`wallpaperLight`) adapts Home/lock-screen text, icons and status-bar shades
-  for light wallpapers, removes the white-theme overlay, and adds accent icon
-  shadows only where light wallpaper needs them.
-- **Gesture input fix:** left-edge back and bottom-edge home gestures now use
-  `DragHandler` zones so normal taps pass through to app controls (such as
-  Discover’s hamburger menu and bottom navigation), while edge swipes still
-  work as before.
-- **Settings controls:** new Home / Apps screen with shortcut count, manage-apps
-  and install-apps entries, plus Debug toggles for the Apps screen and dummy
-  apps (both off by default). A **Status bar** category toggles the status-bar
-  battery percentage and volume indicator independently (both on by default,
-  persisted in `Vixen/vixen-shell`). Settings buttons/shortcuts use flat rows
-  and list entries with thin grey dividers and an accent divider between the
-  Wi-Fi and Bluetooth toggles; only the Background shade and Screen timeout
-  choices keep card backgrounds.
-
+New in 1.5.2:
+- **Background music playback:** the screen-off suspend loop now defers
+  suspend-to-RAM while an ALSA playback stream is active, so Music keeps
+  playing with the screen locked/off on battery (normal suspend resumes after
+  playback pauses/stops). Root cause of the previous silent playback was the
+  MT6755 PCM suspend/resume failure (`snd_pcm_drop: File descriptor in bad
+  state`).
+- **All-core CPU policy and Debug cleanup:** removed the **Enable small cores**
+  and **Force max clockspeed** Debug options (max-clock caused minor screen
+  corruption on target hardware). All available cores are used while awake
+  (stock HICA re-enabled, HPS hotplug off, CPUs 0–7 online, MTK interactive
+  scaling only where available); on lock/screen-off, performance cores are
+  parked while efficiency cores stay online (MT6755 CPUs 0–3), and
+  single-cluster/non-big.LITTLE systems are left to the kernel scheduler.
+- **Portable battery gauge:** battery percentage/status and Settings battery
+  telemetry now auto-detect any `/sys/class/power_supply` battery
+  (`BAT0`/`BAT1`/`battery`) with fallbacks to charge/energy counters, and
+  mains/USB power-source scanning works across target hardware.
+- **Installer dependency hardening:** runtime checks now include `bluez` and
+  `bluez-tools`; audio dependencies are subsystem-agnostic (PipeWire or
+  PulseAudio selected from the active/installed stack, even on PulseAudio
+  systems without a PipeWire conflict; `VIXEN_AUDIO_BACKEND` override). Shell
+  volume control, volume OSD/step helpers, and the session supervisor work
+  with PipeWire (`wpctl`), PulseAudio (`pactl`), and ALSA (`amixer`).
+- **On-device build logger:** `build.sh` now saves a complete text log to
+  `/var/log/vixen-build.log` on target hardware (host builds use
+  `build/vixen-build.log`; override with `VIXEN_BUILD_LOG`), including
+  dependency installs, compile/link output, and install-phase output for
+  diagnostics/export.
+- **Dynamic DPI scaling and UI scaling option:** new shared `VixenDisplay`
+  detects display DPI (env/Qt/EDID/Android density props) and scales the
+  720-wide design relative to the 330 DPI YMP-A1 baseline so high-DPI target
+  panels keep test-hardware physical element size; unreported panels keep
+  fitted scaling. Settings → Display → **UI scaling** adds an Automatic DPI
+  scaling toggle and live 75–125% UI scale slider persisted in
+  `Vixen/vixen-settings`. Portrait high-DPI layouts span extra logical width,
+  while landscape/wide displays keep the centred phone column.
+- **Version/assets:** `VIXEN_SHELL_VERSION` and Settings → About report
+  **1.5.2**; all 12 boot-splash PNG/raw variants show `Version 1.5.2`; README
+  now keeps only current-version release notes; docs updated.
 
 
 ## Screenshots
@@ -176,15 +146,19 @@ stay in one tree with no device-only fork.
     the executable, standard `/sys/class/backlight/*` and
     `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
     graceful no-ops when device hardware or desktop services are absent.
-- **Dynamic aspect-aware scaling:** shell UI and every bundled Qt Quick app
-  share `qml/VixenViewport.qml` — one uniform scale factor fits the 720-wide
-  design space, so content is never stretched. Tall displays expand layouts
-  vertically, wide displays centre the phone-width content column, and
-  near-square displays expand horizontally when the app allows spanning
-  (override per app with `vixenHorizontalSpan: "allow" | "block"`). The
-  compositor sends live Wayland xdg configure sizes so apps rescale when the
-  shell window resizes, with a slight OutCubic transition when scaling
-  changes. The status bar always spans the full viewable width with left/right
+- **Dynamic DPI/aspect-aware scaling:** shell UI and every bundled Qt Quick app
+  share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform scale per
+  display, never stretched, with automatic DPI scaling relative to the
+  330 DPI test-hardware baseline (Qt metrics/EDID/Android density props, with
+  `VIXEN_SCREEN_DPI` override) so high-DPI target panels keep the same
+  physical element size. Settings → Display → **UI scaling** configures
+  automatic DPI scaling and a 75–125% scale multiplier live; tall displays
+  expand layouts vertically, wide displays centre the phone-width content
+  column, and near-square/high-DPI portrait displays expand horizontally when
+  the app allows spanning (override per app with
+  `vixenHorizontalSpan: "allow" | "block"`). The compositor sends live Wayland
+  xdg configure sizes so apps rescale when the shell window resizes, with a
+  slight OutCubic transition when scaling changes. The status bar always spans the full viewable width with left/right
   groups anchored to the edges and a centred clock. Settings → Debug →
   “Disable GPU acceleration” switches bundled apps to the Qt Quick software
   renderer on their next launch (runtime marker; useful on host GPUs).
@@ -228,7 +202,7 @@ stay in one tree with no device-only fork.
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
 | `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.5.1`). |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.5.2`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
 | `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |

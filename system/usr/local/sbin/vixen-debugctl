@@ -5,8 +5,6 @@
 # disable switches the Android gadget to MTP-only with a userspace responder.
 
 DEBUG_DIR=/run/vixen-debug
-CPU_DIR=/sys/devices/system/cpu
-GOV_DIR=/sys/devices/system/cpu/cpufreq/interactive
 USB_ENABLE=/sys/class/android_usb/android0/enable
 USB_FUNCTIONS=/sys/class/android_usb/android0/functions
 BATTERY_CMD=/proc/mtk_battery_cmd/current_cmd
@@ -19,98 +17,6 @@ mkdir -p "$DEBUG_DIR" 2>/dev/null || true
 
 log() {
     echo "[vixen-debugctl] $*" >&2
-}
-
-cpu_online() {
-    [ "$(cat "$CPU_DIR/cpu$1/online" 2>/dev/null | tr -d '[:space:]')" = "1" ]
-}
-
-configure_cpu() {
-    c="$1"
-    dir="$CPU_DIR/cpu$c/cpufreq"
-    [ -d "$dir" ] || return 0
-    maxf=$(cat "$dir/cpuinfo_max_freq" 2>/dev/null | tr -d '[:space:]')
-    minf=$(cat "$dir/cpuinfo_min_freq" 2>/dev/null | tr -d '[:space:]')
-    [ -n "$maxf" ] && [ -n "$minf" ] || return 0
-    if [ -e "$DEBUG_DIR/max-clock" ]; then
-        printf '%s\n' "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
-        printf '%s\n' "$maxf" > "$dir/scaling_min_freq" 2>/dev/null || true
-        printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
-    else
-        printf '%s\n' "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
-        printf '%s\n' "$minf" > "$dir/scaling_min_freq" 2>/dev/null || true
-        printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
-    fi
-}
-
-set_dynamic_tunables() {
-    [ -w "$GOV_DIR/target_loads" ] && printf '30\n' > "$GOV_DIR/target_loads" 2>/dev/null || true
-    bigmax=$(cat "$CPU_DIR/cpu4/cpufreq/cpuinfo_max_freq" 2>/dev/null | tr -d '[:space:]')
-    if [ -n "$bigmax" ] && [ -w "$GOV_DIR/hispeed_freq" ]; then
-        printf '%s\n' "$bigmax" > "$GOV_DIR/hispeed_freq" 2>/dev/null || true
-    fi
-}
-
-cmd_smallcores() {
-    state="$1"
-    case "$state" in
-    on)
-        for c in 0 1 2 3; do
-            if [ -e "$CPU_DIR/cpu$c/online" ] && ! cpu_online "$c"; then
-                printf '1\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
-            fi
-        done
-        sleep 0.2
-        for c in 0 1 2 3; do
-            configure_cpu "$c"
-        done
-        set_dynamic_tunables
-        for c in 0 1 2 3; do
-            cpu_online "$c" || { log "failed to online cpu$c"; exit 1; }
-        done
-        ;;
-    off)
-        for c in 3 2 1 0; do
-            if [ -e "$CPU_DIR/cpu$c/online" ] && cpu_online "$c"; then
-                printf '0\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
-            fi
-        done
-        sleep 0.1
-        for c in 0 1 2 3; do
-            if [ -e "$CPU_DIR/cpu$c/online" ] && cpu_online "$c"; then
-                log "failed to offline cpu$c"
-                exit 1
-            fi
-        done
-        ;;
-    *)
-        log "usage: vixen-debugctl smallcores on|off"
-        exit 2
-        ;;
-    esac
-}
-
-cmd_maxclock() {
-    state="$1"
-    case "$state" in
-    on)
-        : > "$DEBUG_DIR/max-clock"
-        for c in 0 1 2 3 4 5 6 7; do
-            cpu_online "$c" && configure_cpu "$c"
-        done
-        ;;
-    off)
-        rm -f "$DEBUG_DIR/max-clock"
-        for c in 0 1 2 3 4 5 6 7; do
-            cpu_online "$c" && configure_cpu "$c"
-        done
-        set_dynamic_tunables
-        ;;
-    *)
-        log "usage: vixen-debugctl maxclock on|off"
-        exit 2
-        ;;
-    esac
 }
 
 cmd_maxbrightness() {
@@ -330,8 +236,6 @@ cmd_restore_desktop() {
 cmd="$1"
 shift
 case "$cmd" in
-smallcores)    [ $# -eq 1 ] && cmd_smallcores "$1" || { log "usage: vixen-debugctl smallcores on|off"; exit 2; } ;;
-maxclock)      [ $# -eq 1 ] && cmd_maxclock "$1" || { log "usage: vixen-debugctl maxclock on|off"; exit 2; } ;;
 maxbrightness) [ $# -eq 1 ] && cmd_maxbrightness "$1" || { log "usage: vixen-debugctl maxbrightness on|off"; exit 2; } ;;
 usb)           [ $# -eq 1 ] && cmd_usb "$1" || { log "usage: vixen-debugctl usb normal|data-off|data-charging-off"; exit 2; } ;;
 usb-network)   [ $# -eq 1 ] && cmd_usb_network "$1" || { log "usage: vixen-debugctl usb-network on|off"; exit 2; } ;;

@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
+#include "vixen-display.h"
 #include "vixen-paths.h"
 
 #include "filesbackend.h"
@@ -18,8 +19,10 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QStringLiteral("Vixen"));
 
     FilesBackend files;
+    VixenDisplay display;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Files"), &files);
+    engine.rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
 
     const QString qmlPath = qEnvironmentVariable(
         "VIXEN_FILES_QML", VixenPaths::dataPath(QStringLiteral("apps/files.qml")));

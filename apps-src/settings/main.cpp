@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
+#include "vixen-display.h"
 #include "vixen-paths.h"
 #include <QDebug>
 
@@ -19,8 +20,10 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QStringLiteral("Vixen"));
 
     SettingsBackend settings;
+    VixenDisplay display;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Settings"), &settings);
+    engine.rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
 
     const QString qmlPath = qEnvironmentVariable(
         "VIXEN_SETTINGS_QML", VixenPaths::dataPath(QStringLiteral("apps/settings.qml")));

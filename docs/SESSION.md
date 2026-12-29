@@ -6,7 +6,7 @@
 - Sets PATH, `XDG_RUNTIME_DIR` default `/run/user/0`.
 - If `/run/vixen-qt-session-stop` exists (poweroff/reboot requested), sleeps 60
   and exits instead of respawning Qt during shutdown.
-- Rotates `/var/log/{vixen-qt-session,pipewire,wireplumber,pipewire-pulse,headphone-daemon}.log`
+- Rotates `/var/log/{vixen-qt-session,pipewire,wireplumber,pipewire-pulse,pulseaudio,headphone-daemon}.log`
   to `.1` if non-empty.
 - `exec /usr/sbin/dbus-run-session -- /usr/local/sbin/start-vixen-qt-session >
   /var/log/vixen-qt-session.log 2>&1`.
@@ -31,22 +31,23 @@
 - Removes stale Wayland socket/lock and kills orphaned `vixen-music`/`vixen-files`/`vixen-settings`/`vixen-terminal`/QML apps.
 - Reaps stale session daemons/sockets from unclean previous sessions
   (`pipewire`, `wireplumber`, `pipewire-pulse`, `headphone-daemon`,
-  `/run/user/0/pipewire-0*`, `/run/user/0/pulse/native`).
+  `/run/user/0/pipewire-0*`); the PulseAudio socket is preserved when an
+  external PulseAudio server is used.
 - Configures ALSA mixer routes with `amixer` (speaker + built-in mic).
 - Starts a watchdog subshell that runs `/usr/local/sbin/vixen-session-supervisor`,
   restarts it with 1 s delay if it exits while session active, cleaning orphan
   daemons/sockets first.
-- Waits up to ~20 s for `/run/user/0/pipewire-0`.
+- Waits up to ~20 s for a session audio socket (`/run/user/0/pipewire-0` or
+  `/run/user/0/pulse/native`), whichever backend is present.
 - Exports Mali/Qt compositor environment (see ARCHITECTURE §2).
-- Applies runtime-only UI responsiveness tuning (no boot/kernel image change):
-  - forces `/proc/ppm/policy/hica_power_state=1` (`L_ONLY`, 4x big cluster,
-    small CPU0–3 offline), waits for CPUs 4–7 online / CPU0 offline, sets
-    `/proc/hps/enabled=0`, onlines CPUs 5–7 if needed; keeps dynamic cpufreq
-    with `interactive` governor, `scaling_min_freq=cpuinfo_min_freq` (286 MHz
-    policy min, 871 MHz PPM `L_ONLY` floor), `scaling_max_freq=cpuinfo_max_freq`
-    (1508 MHz), `target_loads=30` (ramps/holds 1508 MHz during scrolling instead
-    of oscillating 871↔1508) and `hispeed_freq=1508`; avoids 30–45 fps drops
-    from HICA/HPS cluster migration and core offlining while saving idle power;
+- Applies runtime-only CPU policy (no boot/kernel image change):
+  - uses all available cores: re-enables stock HICA algorithm
+    (`/proc/ppm/policy/hica_power_state=-1` when present), keeps HPS disabled
+    (`/proc/hps/enabled=0`) so hotplug does not offline cores, and onlines
+    every present CPU; on MTK hardware dynamic interactive cpufreq is tuned
+    (`scaling_min/max=cpuinfo_min/max_freq`, `target_loads=30`,
+    `hispeed_freq` = big max). Non-MTK target hardware keeps its stock
+    scheduler/governor;
   - once per boot (marker `/run/vixen-mipi-clk-217`), writes
     `clk_change:217` to `/sys/kernel/debug/mtkfb`, retuning the DSI MIPI PLL
     from 210 (~58.1 Hz) to 217 (~60.1 Hz scanout); the live LCM params retain
@@ -73,12 +74,6 @@ writes user QSettings:
 - `softreboot`: touches `/run/vixen-soft-reboot` and kills `vixen-shell` after
   150 ms; the session loop kills foreground apps and restarts the shell with
   the boot splash without rebooting the OS.
-- `smallcores on|off`: online/offline CPUs 0–3 (HPS stays off, HICA stays
-  `L_ONLY`), configure little-cluster interactive cpufreq (or max pins when
-  max-clock is active).
-- `maxclock on|off`: touch/remove `/run/vixen-debug/max-clock`; pin online
-  cores to `cpuinfo_max_freq`, or restore interactive dynamic scaling
-  (`target_loads=30`, hispeed = big max) when off.
 - `maxbrightness on|off`: touch/remove `/run/vixen-debug/max-brightness`;
   shell VixenSystem watches the directory, saves/restores
   `/run/vixen-debug/brightness-saved`, holds backlight max while screen on,
@@ -156,13 +151,18 @@ writes user QSettings:
   (3.18 kernel supports only none/CRC32) and keep cpio entries root-owned.
 
 ### `/usr/local/sbin/vixen-session-supervisor` (Python)
-- Supervises:
-  - `pipewire` → `/var/log/pipewire.log`
-  - `wireplumber` (waits for pipewire socket) → `/var/log/wireplumber.log`
-  - `pipewire-pulse` (waits for pipewire socket) → `/var/log/pipewire-pulse.log`
+- Audio subsystem agnostic: detects the active/installed server and supervises
+  the matching stack:
+  - PipeWire backend: `pipewire` → `/var/log/pipewire.log`, `wireplumber`
+    (waits for pipewire socket) → `/var/log/wireplumber.log`, `pipewire-pulse`
+    (waits for pipewire socket) → `/var/log/pipewire-pulse.log`;
+  - PulseAudio backend (when no PipeWire server is active): starts
+    `pulseaudio --exit-idle-time=-1 --disallow-exit` → `/var/log/pulseaudio.log`
+    if no existing server answers `pactl info`;
   - `/usr/bin/python3 /usr/local/bin/headphone-daemon` →
-    `/var/log/headphone-daemon.log`
-- Writes timestamped "starting" header per start; rotates logs >512 KiB to `.1`.
+    `/var/log/headphone-daemon.log` always.
+- Writes timestamped "starting" header per start (logs `audio=<backend>`);
+  rotates logs >512 KiB to `.1`.
 - Restart backoff: 0.5 s base doubling to 10 s on short-lived exits, reset to
   0.5 s for runs >20 s. On pipewire exit, terminates/reaps dependent
   wireplumber/pipewire-pulse, then restarts them after socket returns.
@@ -236,12 +236,14 @@ writes user QSettings:
     Writing `"4\n"` as two writes previously made sysfs store `4` then `0` and
     immediately unblanked. `screenWake()` writes `"0"` the same way (fallback
     is the old MTKFB_POWEROFF/POWERON ioctl only if the sysfs node is absent).
-  - `/usr/local/sbin/vixen-power-policy screen-off` disables HPS (its base
-    perf-server mask keeps four big cores online), offlines CPUs 0–3 and 5–7
-    leaving only CPU4, clamps CPU4 cpufreq, and starts
-    `/usr/local/sbin/vixen-suspend`; `screen-on` touches
-    `/run/vixen-suspend.stop`, disables HPS, onlines CPUs 4–7 and restores
-    the interactive tuning.
+  - `/usr/local/sbin/vixen-power-policy screen-off` parks performance-cluster
+    cores while locked/off: it detects heterogeneous cpuinfo max frequencies
+    and offlines the higher-frequency cluster while keeping the efficiency
+    cluster online (MT6755: CPUs 0–3 LITTLE online, CPUs 4–7 big offlined);
+    single-cluster/non-big.LITTLE systems are left to the kernel scheduler. It
+    then starts `/usr/local/sbin/vixen-suspend`. `screen-on` touches
+    `/run/vixen-suspend.stop`, onlines all present CPUs and restores the MTK
+    interactive tuning where present.
   - `/usr/local/sbin/vixen-suspend` runs only while the screen is off and USB
     is not attached. On battery it writes `mem` to `/sys/power/state` for
     suspend-to-RAM (instead of staying in DPIDLE/WFI all night), waits 1.5 s
@@ -253,6 +255,14 @@ writes user QSettings:
     unblanking `fb0`, because unblank blocks ~660 ms in LCM init; writing the
     stop marker first prevents the suspend loop from re-suspending mid-wake
     (the wake-from-sleep regression fixed in shell commit `091d20a`).
+  - **Background audio / wake lock:** `vixen-suspend` also checks ALSA playback
+    PCM status under `/proc/asound/card*/pcm*p/sub*/status` and defers
+    suspend-to-RAM while any playback stream is `RUNNING` or `DRAINING`. This
+    keeps music playing with the screen locked/off on battery (the CPU collapse
+    to CPU4 stays in effect; playback was verified working there) and avoids
+    the MT6755 PCM suspend/resume failure (`snd_pcm_drop: File descriptor in
+    bad state`) that left audio silent until the player was paused and resumed.
+    Suspension automatically resumes once playback pauses/stops.
 - SPM PCM firmware: kernel #25 changes `mt_spm.c` to retry PCM firmware load
   until `dyna_load_pcm_done` and expose `spm_fw_count = -1` when files are
   missing. Because pmOS overrides `firmware_class.path`, the vendor files

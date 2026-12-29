@@ -6,6 +6,7 @@ with backoff if they exit and rotates per-daemon logs at 512 KiB.
 """
 import datetime
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import time
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/run/user/0")
 SOCKET = os.path.join(RUNTIME, "pipewire-0")
+PULSE_SOCKET = os.path.join(RUNTIME, "pulse", "native")
 LOGDIR = "/var/log"
 STOPPING = False
 
@@ -31,16 +33,68 @@ signal.signal(signal.SIGTERM, handle_signal)
 signal.signal(signal.SIGINT, handle_signal)
 signal.signal(signal.SIGHUP, handle_signal)
 
-SPECS = {
-    "pipewire": (["/usr/bin/pipewire"], "pipewire.log", False),
-    "wireplumber": (["/usr/bin/wireplumber"], "wireplumber.log", True),
-    "pipewire-pulse": (["/usr/bin/pipewire-pulse"], "pipewire-pulse.log", True),
-    "headphone-daemon": (
-        ["/usr/bin/python3", "/usr/local/bin/headphone-daemon"],
-        "headphone-daemon.log",
-        False,
-    ),
-}
+def _which(*names):
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            return path
+        if os.path.exists(name):
+            return name
+    return None
+
+
+def _process_running(name):
+    try:
+        return subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=1.0).returncode == 0
+    except Exception:
+        return False
+
+
+def _pulse_server_running():
+    pactl = shutil.which("pactl")
+    if pactl:
+        try:
+            r = subprocess.run([pactl, "info"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=1.5)
+            if r.returncode == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+PIPEWIRE = _which("/usr/bin/pipewire", "pipewire")
+WIREPLUMBER = _which("/usr/bin/wireplumber", "wireplumber")
+PIPEWIRE_PULSE = _which("/usr/bin/pipewire-pulse", "pipewire-pulse")
+PULSEAUDIO = _which("/usr/bin/pulseaudio", "pulseaudio")
+
+AUDIO_BACKEND = "none"
+if _process_running("pipewire"):
+    AUDIO_BACKEND = "pipewire"
+elif _process_running("pulseaudio"):
+    AUDIO_BACKEND = "pulseaudio"
+elif PIPEWIRE:
+    AUDIO_BACKEND = "pipewire"
+elif PULSEAUDIO:
+    AUDIO_BACKEND = "pulseaudio"
+
+SPECS = {}
+if AUDIO_BACKEND == "pipewire" and PIPEWIRE:
+    SPECS["pipewire"] = ([PIPEWIRE], "pipewire.log", False)
+    if WIREPLUMBER:
+        SPECS["wireplumber"] = ([WIREPLUMBER], "wireplumber.log", True)
+    if PIPEWIRE_PULSE:
+        SPECS["pipewire-pulse"] = ([PIPEWIRE_PULSE], "pipewire-pulse.log", True)
+elif AUDIO_BACKEND == "pulseaudio" and PULSEAUDIO and not _pulse_server_running():
+    SPECS["pulseaudio"] = ([PULSEAUDIO, "--exit-idle-time=-1", "--disallow-exit",
+                            "--log-target=stderr"],
+                           "pulseaudio.log", False)
+SPECS["headphone-daemon"] = (
+    ["/usr/bin/python3", "/usr/local/bin/headphone-daemon"],
+    "headphone-daemon.log",
+    False,
+)
 
 
 def rotate_log(path):
@@ -75,7 +129,7 @@ def main():
     started_at = {}
     next_start = {}
     backoff = {}
-    log("daemon supervisor starting (runtime=%s)" % RUNTIME)
+    log("daemon supervisor starting (runtime=%s, audio=%s)" % (RUNTIME, AUDIO_BACKEND))
     while not STOPPING:
         now = time.monotonic()
         for name, proc in list(procs.items()):

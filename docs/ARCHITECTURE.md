@@ -155,35 +155,41 @@ module.
   image change. The debugfs call mutates the live LCM params, so the 60 Hz
   timing persists across display sleep/wake; `/run/vixen-mipi-clk-217` avoids
   repeating it on same-boot session restarts, and it is reapplied on boot.
-- CPU scheduling: MTK HICA/PPM was switching the whole online cluster between
-  the 4x1.0 GHz LITTLE cluster and the 4x1.5 GHz big cluster, while HPS core
-  hotplug aggressively offlined cores (often down to one) under UI load. That
-  produced sustained 30–45 fps/33 ms frame gaps during gestures even though
-  the display pan cadence could hit 58–60 fps in short measurements.
-  `start-vixen-qt-session` therefore fixes HICA to `L_ONLY` (big cluster
-  CPUs 4–7; the 4x1.0 GHz LITTLE cluster CPUs 0–3 stays offline), waits for
-  the cluster switch, disables HPS (`/proc/hps/enabled=0`) and brings CPUs
-  5–7 online if needed. Big-core frequency scaling stays dynamic: the
-  `interactive` governor runs with `scaling_min_freq=286000`,
-  `scaling_max_freq=1508000`, `target_loads=30` and
-  `hispeed_freq=1508000`. PPM's `L_ONLY` state enforces an 871 MHz OPP floor,
-  so idle settles at 871 MHz while UI scrolling ramps to 1508 MHz and holds;
-  stock `target_loads=90` oscillated 871↔1508 MHz during scrolling and caused
-  periodic dropped frames. These are runtime `/proc` + sysfs settings only;
-  no kernel or bootloader changes are made. While USB is connected the stock
-  `PPM_POLICY_SYS_BOOST` USB boost can request max frequency; on battery
-  dynamic scaling runs normally. On screen-off `vixen-power-policy` keeps
-  only CPU4 online (HPS disabled) and starts the suspend loop rather than
-  relying on DPIDLE alone; the screen-on path restores all four big cores
-  and the interaction tuning.
-
+- CPU scheduling: the system now uses all available cores while awake. On
+  MT6755 `start-vixen-qt-session` re-enables the stock HICA algorithm
+  (`/proc/ppm/policy/hica_power_state=-1`), disables HPS hotplug
+  (`/proc/hps/enabled=0`) and onlines every present CPU (0–7), leaving dynamic
+  `interactive` cpufreq in place with `target_loads=30`/`hispeed_freq` only
+  when the MTK interactive governor directory exists; other target hardware
+  leaves its stock scheduler/governor untouched. While locked/screen-off,
+  `vixen-power-policy` parks performance-cluster cores (higher
+  `cpuinfo_max_freq`) and keeps the efficiency cluster online if the hardware
+  exposes heterogeneous clusters (MT6755: CPUs 0–3 LITTLE stay online, CPUs
+  4–7 big are offlined); single-cluster/non-big.LITTLE systems are left to the
+  kernel scheduler. `screen-on` touches `/run/vixen-suspend.stop`, onlines all
+  CPUs again and restores the interactive tuning where present. The DSI MIPI
+  PLL is retuned from stock 210 (~58.1 Hz) to 217 (~60.1 Hz scanout) via
+  `clk_change:217` in `/sys/kernel/debug/mtkfb`; `/run/vixen-mipi-clk-217`
+  avoids repeating it on same-boot restarts. All CPU changes are runtime
+  `/proc`/sysfs only; no kernel or bootloader changes.
 ### Dynamic scaling / aspect policies
 
 All shell UI and bundled apps use `qml/VixenViewport.qml` with a 720-wide
 design space (shell base 720x1280; app viewport 720x1214 below the 66 px
 status bar). Scaling is always a single uniform factor
-`min(width/baseWidth, height/baseHeight)` — content is never stretched.
+hybrid: `fitScale = min(width/baseWidth, height/baseHeight)` keeps the authored
+design fitting, while automatic DPI scaling (detected screen DPI relative to
+the 330 DPI YMP-A1 test-hardware baseline, capped at `fitScale`) retains the
+same physical element size on high-DPI target panels. `VixenDisplay` (shared
+context property in shell/apps) detects DPI from `VIXEN_SCREEN_DPI`, Qt screen
+metrics (>=200 DPI), EDID, or Android `ro.sf.lcd_density`, and persists
+`autoDpiScaling` + `uiScalePercent` (75–125) in `Vixen/vixen-settings`;
+Settings → Display → **UI scaling** edits them live. Content is never
+stretched.
 
+- High-DPI portrait panels: `scale = min(fitScale, detectedDpi / 330) *
+  userScale`; logical width/height grow so elements keep the baseline physical
+  size and portrait shell/app layouts can span the extra logical width.
 - Narrow/tall displays (e.g. 9:21): width scale wins, logical height grows and
   lists/viewports expand vertically (home spacing, Music player spacing,
   Settings/Files/Terminal lists, etc.).
@@ -230,7 +236,7 @@ Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 ## 3. Shell QML structure (`shell.qml`)
 
 The custom shell is **Vixen**; its name/version live in
-`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.5.1"`,
+`shell-identity.h` (`VIXEN_SHELL_NAME "Vixen"`, `VIXEN_SHELL_VERSION "1.5.2"`,
 bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 
@@ -697,9 +703,9 @@ force Wi-Fi on at boot when the saved preference is off.
   VixenSystem also keeps its ACCDET `/dev/input/event0` fd open across the
   500 ms headphone polls instead of open/ioctl/close each tick (opening evdev
   here costs ~40 ms and caused periodic half-second frame stalls). The session
-  startup runtime tuning (above) keeps all four big cores online with dynamic
-  interactive scaling (871 MHz idle, 1508 MHz under UI load) and raises the
-  panel scanout from 58.1 to ~60.1 Hz. Clean-app Settings drag with a
+  startup CPU policy (above) keeps all available cores online while awake
+  with dynamic interactive scaling and raises the panel scanout from 58.1 to
+  ~60.1 Hz; screen-off parks performance cores and keeps efficiency cores. Clean-app Settings drag with a
   lightweight pan sampler and frequency sampler measures 60.07 fps, 16.7 ms
   median, 17.3 ms p90, 18.0 ms max and zero gaps >19 ms during the drag,
   with frequency holding 1508 MHz while scrolling and returning to 871 MHz
@@ -708,12 +714,6 @@ force Wi-Fi on at boot when the saved preference is off.
 - Lock screen/power menu overlays block touch to apps underneath (z 150/160).
 - Debug runtime controls (Settings > Debug; `/usr/local/sbin/vixen-debugctl`,
   state markers in `/run/vixen-debug`, all reset on reboot):
-  - `smallcores on|off`: manually onlines/offlines CPUs 0–3 while HPS remains
-    disabled and HICA stays fixed to `L_ONLY`; online small cores get
-    interactive cpufreq (or max pins when force-max-clock is active).
-  - `maxclock on|off`: pins every online core to `cpuinfo_max_freq` while
-    `/run/vixen-debug/max-clock` exists; off restores interactive dynamic
-    scaling and `target_loads=30`/big-core hispeed frequency.
   - Brightness persistence: Settings brightness is saved as `brightnessPercent`
     in `Vixen/vixen-shell.conf` and reapplied after boot; when the idle timeout
     exceeds 10 s the shell dims to 25% for the last 10 s and restores on

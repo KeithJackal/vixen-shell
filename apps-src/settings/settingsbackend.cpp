@@ -93,6 +93,98 @@ QString runCmdOutput(const QString &program, const QStringList &args, int timeou
     return QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
 }
 
+bool powerSupplyHasBatteryData(const QString &base)
+{
+    if (!QFileInfo(base).isDir())
+        return false;
+    return QFileInfo::exists(base + QStringLiteral("/capacity")) ||
+           (QFileInfo::exists(base + QStringLiteral("/charge_now")) &&
+            QFileInfo::exists(base + QStringLiteral("/charge_full"))) ||
+           (QFileInfo::exists(base + QStringLiteral("/energy_now")) &&
+            QFileInfo::exists(base + QStringLiteral("/energy_full"))) ||
+           (QFileInfo::exists(base + QStringLiteral("/charge_counter")) &&
+            QFileInfo::exists(base + QStringLiteral("/charge_full")));
+}
+
+QString batterySupplyDir()
+{
+    const QString env = qEnvironmentVariable("VIXEN_BATTERY_DIR").trimmed();
+    if (!env.isEmpty())
+        return QDir::cleanPath(env);
+    if (QFileInfo::exists(QStringLiteral("/sys/class/power_supply/battery/capacity")))
+        return QStringLiteral("/sys/class/power_supply/battery");
+    const QDir dir(QStringLiteral("/sys/class/power_supply"));
+    const QStringList entries = dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name);
+    QString fallback;
+    for (const QString &entry : entries) {
+        const QString base = dir.filePath(entry);
+        if (!QFileInfo(base).isDir())
+            continue;
+        if (readTextFileSimple(base + QStringLiteral("/type")).compare(QStringLiteral("Battery"), Qt::CaseInsensitive) != 0)
+            continue;
+        if (powerSupplyHasBatteryData(base))
+            return base;
+        if (fallback.isEmpty())
+            fallback = base;
+    }
+    return fallback;
+}
+
+int batteryPercentFromDir(const QString &base)
+{
+    if (base.isEmpty())
+        return -1;
+    const QString capPath = base + QStringLiteral("/capacity");
+    if (QFileInfo::exists(capPath)) {
+        bool ok = false;
+        const int cap = readTextFileSimple(capPath).toInt(&ok);
+        if (ok && cap >= 0 && cap <= 100)
+            return cap;
+    }
+    auto fromPair = [&base](const QString &nowLeaf, const QString &fullLeaf) -> int {
+        const QString nowPath = base + QLatin1Char('/') + nowLeaf;
+        const QString fullPath = base + QLatin1Char('/') + fullLeaf;
+        if (!QFileInfo::exists(nowPath) || !QFileInfo::exists(fullPath))
+            return -1;
+        bool okNow = false, okFull = false;
+        const double now = readTextFileSimple(nowPath).toDouble(&okNow);
+        const double full = readTextFileSimple(fullPath).toDouble(&okFull);
+        if (okNow && okFull && full > 0.0)
+            return qBound(0, qRound(100.0 * now / full), 100);
+        return -1;
+    };
+    int pct = fromPair(QStringLiteral("charge_now"), QStringLiteral("charge_full"));
+    if (pct >= 0)
+        return pct;
+    pct = fromPair(QStringLiteral("energy_now"), QStringLiteral("energy_full"));
+    if (pct >= 0)
+        return pct;
+    return fromPair(QStringLiteral("charge_counter"), QStringLiteral("charge_full"));
+}
+
+QString powerSourceName()
+{
+    if (readTextFileSimple(QStringLiteral("/sys/class/power_supply/ac/online")) == QStringLiteral("1"))
+        return QStringLiteral("AC");
+    if (readTextFileSimple(QStringLiteral("/sys/class/power_supply/usb/online")) == QStringLiteral("1"))
+        return QStringLiteral("USB");
+    const QDir dir(QStringLiteral("/sys/class/power_supply"));
+    const QStringList entries = dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QString &entry : entries) {
+        const QString base = dir.filePath(entry);
+        if (!QFileInfo(base).isDir())
+            continue;
+        if (readTextFileSimple(base + QStringLiteral("/online")) != QStringLiteral("1"))
+            continue;
+        const QString type = readTextFileSimple(base + QStringLiteral("/type"));
+        if (type.compare(QStringLiteral("Mains"), Qt::CaseInsensitive) == 0)
+            return QStringLiteral("AC");
+        if (type.compare(QStringLiteral("USB"), Qt::CaseInsensitive) == 0)
+            return QStringLiteral("USB");
+    }
+    return QStringLiteral("Battery");
+}
+
 QString cleanGpuName(QString name)
 {
     name = name.trimmed();
@@ -869,9 +961,7 @@ void SettingsBackend::loadAboutInfo()
 
 void SettingsBackend::refreshDebugState()
 {
-    const bool small = readTextFile(QStringLiteral("/sys/devices/system/cpu/cpu0/online")) == QStringLiteral("1");
     const bool maxBright = QFile::exists(vixenDebugPath(QStringLiteral("max-brightness")));
-    const bool maxClock = QFile::exists(vixenDebugPath(QStringLiteral("max-clock")));
     const bool usbData = readTextFile(QStringLiteral("/sys/class/android_usb/android0/enable")) == QStringLiteral("0");
     const bool usbCharging = QFile::exists(vixenDebugPath(QStringLiteral("usb-charging-disabled")));
     const bool usbNetOff = QFile::exists(vixenDebugPath(QStringLiteral("usb-network-disabled")));
@@ -881,9 +971,7 @@ void SettingsBackend::refreshDebugState()
     QSettings shellSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-shell"));
     shellSettings.sync();
     const bool bootLogs = shellSettings.value(QStringLiteral("bootLogs"), false).toBool();
-    if (small == m_debugSmallCores &&
-        maxBright == m_debugForceMaxBrightness &&
-        maxClock == m_debugForceMaxClock &&
+    if (maxBright == m_debugForceMaxBrightness &&
         usbData == m_debugUsbDataDisabled &&
         usbCharging == m_debugUsbChargingDisabled &&
         bootLogs == m_debugBootLogs &&
@@ -892,9 +980,7 @@ void SettingsBackend::refreshDebugState()
         dummyApps == m_debugDummyApps &&
         disableApps == m_debugDisableAppsScreen)
         return;
-    m_debugSmallCores = small;
     m_debugForceMaxBrightness = maxBright;
-    m_debugForceMaxClock = maxClock;
     m_debugUsbDataDisabled = usbData;
     m_debugUsbChargingDisabled = usbCharging;
     m_debugBootLogs = bootLogs;
@@ -903,18 +989,6 @@ void SettingsBackend::refreshDebugState()
     m_debugDummyApps = dummyApps;
     m_debugDisableAppsScreen = disableApps;
     emit debugChanged();
-}
-
-void SettingsBackend::setDebugSmallCores(bool enabled)
-{
-    QString err;
-    if (!runDebugCtl(QStringList() << QStringLiteral("smallcores")
-                                   << (enabled ? QStringLiteral("on") : QStringLiteral("off")),
-                     &err)) {
-        showNotice(QStringLiteral("Small cores: ") + err);
-        return;
-    }
-    refreshDebugState();
 }
 
 void SettingsBackend::setDebugForceMaxBrightness(bool enabled)
@@ -932,18 +1006,6 @@ void SettingsBackend::setDebugForceMaxBrightness(bool enabled)
     callShell(QStringLiteral("RefreshDebug"), QVariantList(), &shellErr);
     refreshDebugState();
     QTimer::singleShot(250, this, &SettingsBackend::poll);
-}
-
-void SettingsBackend::setDebugForceMaxClock(bool enabled)
-{
-    QString err;
-    if (!runDebugCtl(QStringList() << QStringLiteral("maxclock")
-                                   << (enabled ? QStringLiteral("on") : QStringLiteral("off")),
-                     &err)) {
-        showNotice(QStringLiteral("Max clockspeed: ") + err);
-        return;
-    }
-    refreshDebugState();
 }
 
 void SettingsBackend::setDebugUsbMode(const QString &mode)
@@ -1965,20 +2027,19 @@ void SettingsBackend::poll()
     m_pollCount++;
     refreshDebugState();
 
-    // Battery telemetry from sysfs.
-    const int pctRaw = readTextFile(QStringLiteral("/sys/class/power_supply/battery/capacity")).toInt();
-    const int pct = pctRaw > 0 ? pctRaw : -1;
-    const QString status = readTextFile(QStringLiteral("/sys/class/power_supply/battery/status"));
-    const QString health = readTextFile(QStringLiteral("/sys/class/power_supply/battery/health"));
-    const QString tech = readTextFile(QStringLiteral("/sys/class/power_supply/battery/technology"));
-    const double temp = readTextFile(QStringLiteral("/sys/class/power_supply/battery/temp")).toDouble() / 10.0;
-    const double volt = readTextFile(QStringLiteral("/sys/class/power_supply/battery/voltage_now")).toDouble() / 1000000.0;
-    const double curr = readTextFile(QStringLiteral("/sys/class/power_supply/battery/current_now")).toDouble() / 1000.0;
-    QString source = QStringLiteral("Battery");
-    if (readTextFile(QStringLiteral("/sys/class/power_supply/ac/online")) == QStringLiteral("1"))
-        source = QStringLiteral("AC");
-    else if (readTextFile(QStringLiteral("/sys/class/power_supply/usb/online")) == QStringLiteral("1"))
-        source = QStringLiteral("USB");
+    // Battery telemetry from the system battery gauge (BAT0/BAT1/battery/etc).
+    const QString bat = batterySupplyDir();
+    auto batRead = [&bat](const QString &leaf) {
+        return bat.isEmpty() ? QString() : readTextFile(bat + QLatin1Char('/') + leaf);
+    };
+    const int pct = batteryPercentFromDir(bat);
+    const QString status = batRead(QStringLiteral("status"));
+    const QString health = batRead(QStringLiteral("health"));
+    const QString tech = batRead(QStringLiteral("technology"));
+    const double temp = batRead(QStringLiteral("temp")).toDouble() / 10.0;
+    const double volt = batRead(QStringLiteral("voltage_now")).toDouble() / 1000000.0;
+    const double curr = batRead(QStringLiteral("current_now")).toDouble() / 1000.0;
+    const QString source = powerSourceName();
 
     if (pct != m_batteryPercent || status != m_batteryStatus || source != m_powerSource ||
         health != m_batteryHealth || tech != m_batteryTechnology ||

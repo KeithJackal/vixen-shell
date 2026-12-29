@@ -20,6 +20,7 @@ rotate_log "$LOGDIR/vixen-qt-session.log"
 rotate_log "$LOGDIR/pipewire.log"
 rotate_log "$LOGDIR/wireplumber.log"
 rotate_log "$LOGDIR/pipewire-pulse.log"
+rotate_log "$LOGDIR/pulseaudio.log"
 rotate_log "$LOGDIR/headphone-daemon.log"
 
 exec /usr/sbin/dbus-run-session -- /usr/local/sbin/start-vixen-qt-session \

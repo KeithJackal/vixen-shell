@@ -90,9 +90,7 @@ class SettingsBackend : public QObject
     Q_PROPERTY(int wallpaperCropHeight READ wallpaperCropHeight NOTIFY wallpaperCropChanged)
     Q_PROPERTY(QVariantList savedWallpapers READ savedWallpapers NOTIFY savedWallpapersChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
-    Q_PROPERTY(bool debugSmallCores READ debugSmallCores NOTIFY debugChanged)
     Q_PROPERTY(bool debugForceMaxBrightness READ debugForceMaxBrightness NOTIFY debugChanged)
-    Q_PROPERTY(bool debugForceMaxClock READ debugForceMaxClock NOTIFY debugChanged)
     Q_PROPERTY(bool debugUsbDataDisabled READ debugUsbDataDisabled NOTIFY debugChanged)
     Q_PROPERTY(bool debugUsbChargingDisabled READ debugUsbChargingDisabled NOTIFY debugChanged)
     Q_PROPERTY(bool debugBootLogs READ debugBootLogs NOTIFY debugChanged)
@@ -176,9 +174,7 @@ public:
     int wallpaperCropHeight() const { return m_wallpaperCropHeight; }
     QVariantList savedWallpapers() const { return m_savedWallpapers; }
     QString notice() const { return m_notice; }
-    bool debugSmallCores() const { return m_debugSmallCores; }
     bool debugForceMaxBrightness() const { return m_debugForceMaxBrightness; }
-    bool debugForceMaxClock() const { return m_debugForceMaxClock; }
     bool debugUsbDataDisabled() const { return m_debugUsbDataDisabled; }
     bool debugUsbChargingDisabled() const { return m_debugUsbChargingDisabled; }
     bool debugBootLogs() const { return m_debugBootLogs; }
@@ -230,9 +226,7 @@ public:
     Q_INVOKABLE bool applyWallpaperCrop(qreal x, qreal y, qreal w, qreal h);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void clearNotice();
-    Q_INVOKABLE void setDebugSmallCores(bool enabled);
     Q_INVOKABLE void setDebugForceMaxBrightness(bool enabled);
-    Q_INVOKABLE void setDebugForceMaxClock(bool enabled);
     Q_INVOKABLE void setDebugUsbMode(const QString &mode);
     Q_INVOKABLE void setDebugBootLogs(bool enabled);
     Q_INVOKABLE void setDebugUsbNetworkingDisabled(bool disabled);
@@ -361,9 +355,7 @@ private:
     int m_wallpaperCropWidth = 0;
     int m_wallpaperCropHeight = 0;
     QString m_notice;
-    bool m_debugSmallCores = false;
     bool m_debugForceMaxBrightness = false;
-    bool m_debugForceMaxClock = false;
     bool m_debugUsbDataDisabled = false;
     bool m_debugUsbChargingDisabled = false;
     bool m_debugBootLogs = false;

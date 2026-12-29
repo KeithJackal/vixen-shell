@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
+#include "vixen-display.h"
 #include "vixen-paths.h"
 
 #include "notesbackend.h"
@@ -18,8 +19,10 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QStringLiteral("Vixen"));
 
     NotesBackend notes;
+    VixenDisplay display;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Notes"), &notes);
+    engine.rootContext()->setContextProperty(QStringLiteral("VixenDisplay"), &display);
 
     const QString qmlPath = qEnvironmentVariable(
         "VIXEN_NOTES_QML", VixenPaths::dataPath(QStringLiteral("apps/notes.qml")));

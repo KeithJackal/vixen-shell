@@ -17,7 +17,23 @@ log() {
     echo "$(date -Iseconds) $*" >> "$LOG"
 }
 
+# Hardware audio playback keeps the SoC awake. The MT6755 ALSA/PipeWire stack
+# does not survive suspend-to-RAM cleanly (PCM resume leaves the sink silent
+# until GStreamer reopens it with pause/play), and background music is expected
+# to continue while the screen is off. Any active playback PCM substream
+# (RUNNING/DRAINING) defers suspend until playback pauses or stops.
+audio_playing() {
+    for st in /proc/asound/card*/pcm*p/sub*/status; do
+        [ -r "$st" ] || continue
+        if grep -Eq '^state:[[:space:]]*(RUNNING|DRAINING)' "$st" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 log "suspend loop starting"
+audio_deferred=0
 while [ ! -e "$STOP" ]; do
     # Shell clears the saved-backlight marker on screen-on; treat that as a
     # definitive stop signal as well.
@@ -30,6 +46,15 @@ while [ ! -e "$STOP" ]; do
         sleep 2
         continue
     fi
+    if audio_playing; then
+        if [ "$audio_deferred" -eq 0 ]; then
+            log "audio playback active; deferring suspend"
+            audio_deferred=1
+        fi
+        sleep 2
+        continue
+    fi
+    audio_deferred=0
     log "suspending (usb=$usb)"
     echo mem > /sys/power/state
     rc=$?

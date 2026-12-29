@@ -1208,6 +1208,130 @@ Window {
                                 }
                             }
                         }
+
+                        // UI scaling: automatic DPI detection (330 DPI baseline)
+                        // with a user multiplier for accessibility/target panels.
+                        Item {
+                            width: parent.width
+                            height: 88
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.right: autoDpiSwitch.left
+                                anchors.rightMargin: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 5
+
+                                Text {
+                                    width: parent.width
+                                    text: "Automatic DPI scaling"
+                                    color: root.textPrimaryColor
+                                    font.pixelSize: 23
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: VixenDisplay.screenDpi >= 200
+                                          ? "Display " + Math.round(VixenDisplay.screenDpi) + " DPI · elements keep test-hardware size"
+                                          : "Display DPI not reported · using fitted 720×1280 scaling"
+                                    color: root.textMutedColor
+                                    font.pixelSize: 17
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            ToggleSwitch {
+                                id: autoDpiSwitch
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: VixenDisplay.autoDpiScaling
+                                onToggled: VixenDisplay.setAutoDpiScaling(!VixenDisplay.autoDpiScaling)
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: root.dividerColor
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 32
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "UI scale"
+                                color: root.textPrimaryColor
+                                font.pixelSize: 23
+                            }
+                            Text {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: VixenDisplay.uiScalePercent + "%"
+                                color: root.accentColor
+                                font.pixelSize: 23
+                            }
+                        }
+
+                        Slider {
+                            id: uiScaleSlider
+                            width: parent.width
+                            height: 72
+                            from: 75
+                            to: 125
+                            stepSize: 5
+                            property real targetValue: VixenDisplay.uiScalePercent
+                            onTargetValueChanged: {
+                                if (!pressed)
+                                    value = targetValue
+                            }
+                            Component.onCompleted: value = VixenDisplay.uiScalePercent
+                            onMoved: {
+                                var v = Math.round(value)
+                                if (v !== VixenDisplay.uiScalePercent)
+                                    VixenDisplay.setUiScalePercent(v)
+                            }
+
+                            background: Rectangle {
+                                x: uiScaleSlider.leftPadding
+                                y: uiScaleSlider.topPadding + uiScaleSlider.availableHeight / 2 - height / 2
+                                width: uiScaleSlider.availableWidth
+                                height: 14
+                                radius: 4
+                                color: root.borderStrongColor
+
+                                Rectangle {
+                                    width: parent.width * (uiScaleSlider.value - uiScaleSlider.from)
+                                                 / Math.max(1, uiScaleSlider.to - uiScaleSlider.from)
+                                    height: parent.height
+                                    radius: 4
+                                    color: root.accentColor
+                                }
+                            }
+
+                            handle: Rectangle {
+                                x: uiScaleSlider.leftPadding
+                                   + (uiScaleSlider.value - uiScaleSlider.from)
+                                     / Math.max(1, uiScaleSlider.to - uiScaleSlider.from)
+                                     * (uiScaleSlider.availableWidth - width)
+                                y: uiScaleSlider.topPadding + uiScaleSlider.availableHeight / 2 - height / 2
+                                width: 44
+                                height: 44
+                                radius: 22
+                                color: root.knobColor
+                                border.color: root.accentColor
+                                border.width: 3
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "Static 720×1280 fit when automatic DPI scaling is off; the scale multiplier applies in both modes (75–125%)."
+                            color: root.textMutedColor
+                            font.pixelSize: 17
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
 
@@ -2344,52 +2468,6 @@ Window {
                     }
                 }
 
-                // Small cores toggle
-                Rectangle {
-                    width: parent.width
-                    height: 88
-                    radius: 4
-                    color: root.surfaceAltColor
-                    border.color: root.borderColor
-                    border.width: 1
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Settings.setDebugSmallCores(!Settings.debugSmallCores)
-                    }
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 20
-                        anchors.right: smallCoresSwitch.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-
-                        Text {
-                            width: parent.width
-                            text: "Enable small cores"
-                            color: root.textPrimaryColor
-                            font.pixelSize: 23
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            width: parent.width
-                            text: "CPUs 0–3 (LITTLE cluster)"
-                            color: root.textMutedColor
-                            font.pixelSize: 17
-                            elide: Text.ElideRight
-                        }
-                    }
-                    ToggleSwitch {
-                        id: smallCoresSwitch
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: Settings.debugSmallCores
-                        onToggled: Settings.setDebugSmallCores(!Settings.debugSmallCores)
-                    }
-                }
-
                 // Force max brightness toggle
                 Rectangle {
                     width: parent.width
@@ -2433,52 +2511,6 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         checked: Settings.debugForceMaxBrightness
                         onToggled: Settings.setDebugForceMaxBrightness(!Settings.debugForceMaxBrightness)
-                    }
-                }
-
-                // Force max clockspeed toggle
-                Rectangle {
-                    width: parent.width
-                    height: 88
-                    radius: 4
-                    color: root.surfaceAltColor
-                    border.color: root.borderColor
-                    border.width: 1
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Settings.setDebugForceMaxClock(!Settings.debugForceMaxClock)
-                    }
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 20
-                        anchors.right: maxClockSwitch.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-
-                        Text {
-                            width: parent.width
-                            text: "Force max clockspeed"
-                            color: root.textPrimaryColor
-                            font.pixelSize: 23
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            width: parent.width
-                            text: "Pin every online core to its maximum frequency"
-                            color: root.textMutedColor
-                            font.pixelSize: 17
-                            elide: Text.ElideRight
-                        }
-                    }
-                    ToggleSwitch {
-                        id: maxClockSwitch
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: Settings.debugForceMaxClock
-                        onToggled: Settings.setDebugForceMaxClock(!Settings.debugForceMaxClock)
                     }
                 }
 

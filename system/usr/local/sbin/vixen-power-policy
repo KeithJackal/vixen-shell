@@ -10,6 +10,7 @@
 
 CPU_DIR=/sys/devices/system/cpu
 HPS_ENABLED=/proc/hps/enabled
+HICA_STATE=/proc/ppm/policy/hica_power_state
 INT_GOV=$CPU_DIR/cpufreq/interactive
 
 cpu_max_freq() {
@@ -20,14 +21,26 @@ cpu_min_freq() {
     cat "$CPU_DIR/cpu$1/cpufreq/cpuinfo_min_freq" 2>/dev/null
 }
 
-tune_big_cores() {
-    for c in 4 5 6 7; do
-        maxf=$(cpu_max_freq "$c")
-        minf=$(cpu_min_freq "$c")
+online_all_cpus() {
+    for d in "$CPU_DIR"/cpu[0-9]*; do
+        [ -d "$d" ] || continue
+        if [ -e "$d/online" ] && [ "$(cat "$d/online" 2>/dev/null)" = "0" ]; then
+            printf '1\n' > "$d/online" 2>/dev/null || true
+        fi
+    done
+}
+
+tune_all_cores() {
+    [ -d "$INT_GOV" ] || return 0
+    for d in "$CPU_DIR"/cpu[0-9]*; do
+        dir="$d/cpufreq"
+        [ -d "$dir" ] || continue
+        maxf=$(cat "$dir/cpuinfo_max_freq" 2>/dev/null)
+        minf=$(cat "$dir/cpuinfo_min_freq" 2>/dev/null)
         if [ -n "$maxf" ] && [ -n "$minf" ]; then
-            printf '%s\n' "$maxf" > "$CPU_DIR/cpu$c/cpufreq/scaling_max_freq" 2>/dev/null || true
-            printf '%s\n' "$minf" > "$CPU_DIR/cpu$c/cpufreq/scaling_min_freq" 2>/dev/null || true
-            printf 'interactive\n' > "$CPU_DIR/cpu$c/cpufreq/scaling_governor" 2>/dev/null || true
+            printf '%s\n' "$maxf" > "$dir/scaling_max_freq" 2>/dev/null || true
+            printf '%s\n' "$minf" > "$dir/scaling_min_freq" 2>/dev/null || true
+            printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
         fi
     done
     if [ -w "$INT_GOV/target_loads" ]; then
@@ -39,23 +52,58 @@ tune_big_cores() {
     fi
 }
 
-case "${1:-}" in
-screen-off)
-    printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
-    # Collapse to CPU4 only. Writing the online node directly avoids HPS
-    # re-onlining the other cores through its base-perf-server mask.
-    for c in 0 1 2 3 5 6 7; do
-        if [ -e "$CPU_DIR/cpu$c/online" ] && \
-           [ "$(cat "$CPU_DIR/cpu$c/online" 2>/dev/null)" = "1" ]; then
-            printf '0\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
+# Park performance-cluster cores while locked/off, keeping the efficiency
+# cluster (lowest cpuinfo_max_freq) online if the hardware has big.LITTLE.
+# Single-cluster / non-big.LITTLE systems are left entirely to the kernel
+# scheduler.
+park_performance_cores() {
+    local minmax="" maxmax="" maxf d
+    for d in "$CPU_DIR"/cpu[0-9]*; do
+        [ -d "$d" ] || continue
+        maxf=$(cat "$d/cpufreq/cpuinfo_max_freq" 2>/dev/null)
+        [ -n "$maxf" ] || continue
+        if [ -z "$minmax" ] || [ "$maxf" -lt "$minmax" ]; then minmax="$maxf"; fi
+        if [ -z "$maxmax" ] || [ "$maxf" -gt "$maxmax" ]; then maxmax="$maxf"; fi
+    done
+    [ -n "$minmax" ] || return 0
+    # No heterogeneous clusters: do not offline anything.
+    [ "$minmax" = "$maxmax" ] && return 0
+    for d in "$CPU_DIR"/cpu[0-9]*; do
+        [ -d "$d" ] || continue
+        maxf=$(cat "$d/cpufreq/cpuinfo_max_freq" 2>/dev/null)
+        [ -n "$maxf" ] || continue
+        if [ "$maxf" != "$minmax" ]; then
+            # Performance core: park (offline) it.
+            if [ -e "$d/online" ] && [ "$(cat "$d/online" 2>/dev/null)" = "1" ]; then
+                printf '0\n' > "$d/online" 2>/dev/null || true
+            fi
+        else
+            # Efficiency core: make sure it stays available for background work.
+            if [ -e "$d/online" ] && [ "$(cat "$d/online" 2>/dev/null)" = "0" ]; then
+                printf '1\n' > "$d/online" 2>/dev/null || true
+            fi
         fi
     done
-    minf=$(cpu_min_freq 4)
-    if [ -n "$minf" ]; then
-        printf '%s\n' "$minf" > "$CPU_DIR/cpu4/cpufreq/scaling_min_freq" 2>/dev/null || true
-        printf '%s\n' "$minf" > "$CPU_DIR/cpu4/cpufreq/scaling_max_freq" 2>/dev/null || true
+}
+
+case "${1:-}" in
+screen-off)
+    # Lock/sleep power policy: park performance cores, keep efficiency cores
+    # available (or leave the kernel scheduler alone on single-cluster SoCs).
+    if [ -e "$HPS_ENABLED" ]; then
+        printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
     fi
-    # Battery-only suspend-to-RAM loop (skips while USB/charging is attached).
+    park_performance_cores
+    # Keep efficiency cores on the MTK interactive governor when present.
+    if [ -d "$INT_GOV" ]; then
+        for d in "$CPU_DIR"/cpu[0-9]*; do
+            dir="$d/cpufreq"
+            [ -d "$dir" ] || continue
+            [ -e "$d/online" ] && [ "$(cat "$d/online" 2>/dev/null)" = "0" ] && continue
+            printf 'interactive\n' > "$dir/scaling_governor" 2>/dev/null || true
+        done
+    fi
+    # Battery-only suspend-to-RAM loop (audio playback and USB keep awake).
     if [ -f /run/vixen-suspend.pid ]; then
         old=$(cat /run/vixen-suspend.pid 2>/dev/null)
         [ -n "$old" ] && kill -9 "$old" 2>/dev/null || true
@@ -71,14 +119,14 @@ screen-off)
     ;;
 screen-on)
     touch /run/vixen-suspend.stop
-    printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
-    for c in 4 5 6 7; do
-        if [ -e "$CPU_DIR/cpu$c/online" ]; then
-            [ "$(cat "$CPU_DIR/cpu$c/online" 2>/dev/null)" = "1" ] || \
-                printf '1\n' > "$CPU_DIR/cpu$c/online" 2>/dev/null || true
-        fi
-    done
-    tune_big_cores
+    if [ -e "$HPS_ENABLED" ]; then
+        printf '0\n' > "$HPS_ENABLED" 2>/dev/null || true
+    fi
+    if [ -w "$HICA_STATE" ]; then
+        printf '%s\n' -1 > "$HICA_STATE" 2>/dev/null || true
+    fi
+    online_all_cpus
+    tune_all_cores
     exit 0
     ;;
 *)

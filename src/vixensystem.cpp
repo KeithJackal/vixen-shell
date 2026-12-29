@@ -48,6 +48,7 @@
 #include <QThread>
 #include <QUrl>
 
+#include <functional>
 #include <memory>
 
 #include <fcntl.h>
@@ -474,6 +475,19 @@ void writeBacklightValue(int raw)
  * supplies ADP1/AC, so fall back to scanning by "type" when the device nodes
  * are absent.
  */
+bool powerSupplyHasBatteryData(const QString &base)
+{
+    if (!QFileInfo(base).isDir())
+        return false;
+    return QFileInfo::exists(base + QStringLiteral("/capacity")) ||
+           (QFileInfo::exists(base + QStringLiteral("/charge_now")) &&
+            QFileInfo::exists(base + QStringLiteral("/charge_full"))) ||
+           (QFileInfo::exists(base + QStringLiteral("/energy_now")) &&
+            QFileInfo::exists(base + QStringLiteral("/energy_full"))) ||
+           (QFileInfo::exists(base + QStringLiteral("/charge_counter")) &&
+            QFileInfo::exists(base + QStringLiteral("/charge_full")));
+}
+
 QString batteryDir()
 {
     const QString env = qEnvironmentVariable("VIXEN_BATTERY_DIR").trimmed();
@@ -482,14 +496,53 @@ QString batteryDir()
     if (QFileInfo::exists(QStringLiteral("/sys/class/power_supply/battery/capacity")))
         return QStringLiteral("/sys/class/power_supply/battery");
     const QDir dir(QStringLiteral("/sys/class/power_supply"));
-    const QStringList entries = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    // /sys/class/power_supply entries are symlinks; AllEntries includes them.
+    const QStringList entries = dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name);
+    QString fallback;
     for (const QString &entry : entries) {
         const QString base = dir.filePath(entry);
-        if (QFileInfo::exists(base + QStringLiteral("/capacity")) &&
-            readSysText(base + QStringLiteral("/type")).compare(QStringLiteral("Battery"), Qt::CaseInsensitive) == 0)
+        if (!QFileInfo(base).isDir())
+            continue;
+        if (readSysText(base + QStringLiteral("/type")).compare(QStringLiteral("Battery"), Qt::CaseInsensitive) != 0)
+            continue;
+        if (powerSupplyHasBatteryData(base))
             return base;
+        if (fallback.isEmpty())
+            fallback = base;
     }
-    return QString();
+    return fallback;
+}
+
+int readBatteryPercent(const QString &base)
+{
+    if (base.isEmpty())
+        return -1;
+    const QString capPath = base + QStringLiteral("/capacity");
+    if (QFileInfo::exists(capPath)) {
+        bool ok = false;
+        const int cap = readSysText(capPath).toInt(&ok);
+        if (ok && cap >= 0 && cap <= 100)
+            return cap;
+    }
+    auto fromPair = [&base](const QString &nowLeaf, const QString &fullLeaf) -> int {
+        const QString nowPath = base + QLatin1Char('/') + nowLeaf;
+        const QString fullPath = base + QLatin1Char('/') + fullLeaf;
+        if (!QFileInfo::exists(nowPath) || !QFileInfo::exists(fullPath))
+            return -1;
+        bool okNow = false, okFull = false;
+        const double now = readSysText(nowPath).toDouble(&okNow);
+        const double full = readSysText(fullPath).toDouble(&okFull);
+        if (okNow && okFull && full > 0.0)
+            return qBound(0, qRound(100.0 * now / full), 100);
+        return -1;
+    };
+    int pct = fromPair(QStringLiteral("charge_now"), QStringLiteral("charge_full"));
+    if (pct >= 0)
+        return pct;
+    pct = fromPair(QStringLiteral("energy_now"), QStringLiteral("energy_full"));
+    if (pct >= 0)
+        return pct;
+    return fromPair(QStringLiteral("charge_counter"), QStringLiteral("charge_full"));
 }
 
 QString powerSource()
@@ -499,9 +552,11 @@ QString powerSource()
     if (readSysText(QStringLiteral("/sys/class/power_supply/usb/online")) == QStringLiteral("1"))
         return QStringLiteral("USB");
     const QDir dir(QStringLiteral("/sys/class/power_supply"));
-    const QStringList entries = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    const QStringList entries = dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name);
     for (const QString &entry : entries) {
         const QString base = dir.filePath(entry);
+        if (!QFileInfo(base).isDir())
+            continue;
         if (readSysText(base + QStringLiteral("/online")) != QStringLiteral("1"))
             continue;
         const QString type = readSysText(base + QStringLiteral("/type"));
@@ -987,7 +1042,7 @@ void VixenSystem::refresh()
 void VixenSystem::pollBattery()
 {
     const QString bat = batteryDir();
-    const int pct = bat.isEmpty() ? -1 : readSysText(bat + QStringLiteral("/capacity")).toInt();
+    const int pct = readBatteryPercent(bat);
     const QString status = bat.isEmpty() ? QString() : readSysText(bat + QStringLiteral("/status"));
 
     const QString source = ::powerSource();
@@ -1000,46 +1055,168 @@ void VixenSystem::pollBattery()
     }
 }
 
-void VixenSystem::pollVolume()
+QString audioRuntimeDir()
 {
-    if (m_volumePollInFlight)
-        return;
-    m_volumePollInFlight = true;
-    QProcess *p = new QProcess(this);
+    const QString env = qEnvironmentVariable("XDG_RUNTIME_DIR").trimmed();
+    if (!env.isEmpty())
+        return env;
+    return QStringLiteral("/run/user/%1").arg(getuid());
+}
+
+QString volumeBackend()
+{
+    const QString wpctl = QStandardPaths::findExecutable(QStringLiteral("wpctl"));
+    const QString pactl = QStandardPaths::findExecutable(QStringLiteral("pactl"));
+    const QString amixer = QStandardPaths::findExecutable(QStringLiteral("amixer"));
+    const QString runtime = audioRuntimeDir();
+    const bool pipewireSocket = QFileInfo::exists(runtime + QStringLiteral("/pipewire-0")) ||
+                                QFileInfo::exists(QStringLiteral("/run/user/0/pipewire-0"));
+    if (!wpctl.isEmpty() && (pipewireSocket || pactl.isEmpty()))
+        return QStringLiteral("wpctl");
+    if (!pactl.isEmpty())
+        return QStringLiteral("pactl");
+    if (!wpctl.isEmpty())
+        return QStringLiteral("wpctl");
+    if (!amixer.isEmpty())
+        return QStringLiteral("amixer");
+    return QString();
+}
+
+void runAsyncCapture(QObject *parent, const QString &program, const QStringList &args,
+                     int timeoutMs, std::function<void(const QString &, bool)> callback)
+{
+    QProcess *p = new QProcess(parent);
     auto done = std::make_shared<bool>(false);
-    auto finish = [this, p, done]() {
+    auto finish = [p, done, callback]() {
         if (*done)
             return;
         *done = true;
         if (p->state() != QProcess::NotRunning)
             p->kill();
-        const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
+        const QString out = QString::fromUtf8(p->readAllStandardOutput());
+        const bool ok = p->exitStatus() == QProcess::NormalExit && p->exitCode() == 0;
         p->deleteLater();
+        callback(out, ok);
+    };
+    QObject::connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                     parent, [finish](int, QProcess::ExitStatus) { finish(); });
+    QObject::connect(p, &QProcess::errorOccurred, parent, [finish](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart)
+            finish();
+    });
+    QTimer::singleShot(timeoutMs, p, [p]() {
+        if (p->state() != QProcess::NotRunning)
+            p->kill();
+    });
+    p->start(program, args);
+}
+
+void VixenSystem::pollVolume()
+{
+    if (m_volumePollInFlight)
+        return;
+    m_volumePollInFlight = true;
+    const QString backend = volumeBackend();
+    auto apply = [this](int pct, bool mut) {
         m_volumePollInFlight = false;
-        static const QRegularExpression re(QStringLiteral("Volume:\\s*([0-9.]+)"));
-        const auto m = re.match(out);
-        if (!m.hasMatch())
-            return;
-        const int pct = qRound(m.captured(1).toDouble() * 100.0);
-        const bool mut = out.contains(QStringLiteral("[MUTED]"), Qt::CaseInsensitive);
+        pct = qBound(0, pct, 100);
         if (pct != m_volumePercent || mut != m_muted) {
             m_volumePercent = pct;
             m_muted = mut;
             emit volumeChanged();
         }
     };
-    connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [finish](int, QProcess::ExitStatus) { finish(); });
-    connect(p, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart)
-            finish();
-    });
-    QTimer::singleShot(500, p, [p]() {
-        if (p->state() != QProcess::NotRunning)
-            p->kill();
-    });
-    p->start(QStringLiteral("wpctl"),
-             {QStringLiteral("get-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@")});
+    if (backend == QLatin1String("wpctl")) {
+        runAsyncCapture(this, QStringLiteral("wpctl"),
+                        { QStringLiteral("get-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@") }, 500,
+                        [this, apply](const QString &out, bool ok) {
+            if (!ok) {
+                m_volumePollInFlight = false;
+                return;
+            }
+            auto applyWpctl = [apply](const QString &text) {
+                static const QRegularExpression re(QStringLiteral("Volume:\\s*([0-9.]+)"));
+                const auto m = re.match(text);
+                if (!m.hasMatch())
+                    return false;
+                apply(qRound(m.captured(1).toDouble() * 100.0),
+                      text.contains(QStringLiteral("[MUTED]"), Qt::CaseInsensitive));
+                return true;
+            };
+            if (!applyWpctl(out)) {
+                // wpctl may exist without an active PipeWire session; try pactl.
+                if (!QStandardPaths::findExecutable(QStringLiteral("pactl")).isEmpty()) {
+                    runAsyncCapture(this, QStringLiteral("pactl"),
+                                    { QStringLiteral("get-sink-volume"), QStringLiteral("@DEFAULT_SINK@") }, 500,
+                                    [this, apply](const QString &vout, bool vok) {
+                        static const QRegularExpression vr(QStringLiteral("(\\d+)%"));
+                        const auto vm = vr.match(vout);
+                        if (!vok || !vm.hasMatch()) {
+                            m_volumePollInFlight = false;
+                            return;
+                        }
+                        const int pct = vm.captured(1).toInt();
+                        runAsyncCapture(this, QStringLiteral("pactl"),
+                                        { QStringLiteral("get-sink-mute"), QStringLiteral("@DEFAULT_SINK@") }, 500,
+                                        [this, apply, pct](const QString &mout, bool mok) {
+                            if (!mok) {
+                                m_volumePollInFlight = false;
+                                return;
+                            }
+                            apply(pct, mout.contains(QStringLiteral("yes"), Qt::CaseInsensitive));
+                        });
+                    });
+                    return;
+                }
+                m_volumePollInFlight = false;
+            }
+        });
+        return;
+    }
+    if (backend == QLatin1String("pactl")) {
+        runAsyncCapture(this, QStringLiteral("pactl"),
+                        { QStringLiteral("get-sink-volume"), QStringLiteral("@DEFAULT_SINK@") }, 500,
+                        [this, apply](const QString &vout, bool vok) {
+            static const QRegularExpression vr(QStringLiteral("(\\d+)%"));
+            const auto vm = vr.match(vout);
+            if (!vok || !vm.hasMatch()) {
+                m_volumePollInFlight = false;
+                return;
+            }
+            const int pct = vm.captured(1).toInt();
+            runAsyncCapture(this, QStringLiteral("pactl"),
+                            { QStringLiteral("get-sink-mute"), QStringLiteral("@DEFAULT_SINK@") }, 500,
+                            [this, apply, pct](const QString &mout, bool mok) {
+                if (!mok) {
+                    m_volumePollInFlight = false;
+                    return;
+                }
+                apply(pct, mout.contains(QStringLiteral("yes"), Qt::CaseInsensitive));
+            });
+        });
+        return;
+    }
+    if (backend == QLatin1String("amixer")) {
+        runAsyncCapture(this, QStringLiteral("amixer"),
+                        { QStringLiteral("-c"), QStringLiteral("0"), QStringLiteral("sget"),
+                          QStringLiteral("Master") }, 500,
+                        [this, apply](const QString &out, bool ok) {
+            if (!ok) {
+                m_volumePollInFlight = false;
+                return;
+            }
+            static const QRegularExpression re(QStringLiteral("\\[(\\d{1,3})%\\]"));
+            const auto m = re.match(out);
+            if (!m.hasMatch()) {
+                m_volumePollInFlight = false;
+                return;
+            }
+            apply(m.captured(1).toInt(),
+                  out.contains(QStringLiteral("[off]"), Qt::CaseInsensitive));
+        });
+        return;
+    }
+    m_volumePollInFlight = false;
 }
 
 void VixenSystem::pollHeadphones()
@@ -1203,9 +1380,23 @@ void VixenSystem::finishWirelessProbe(bool wifi, bool bluetooth)
 
 void VixenSystem::setVolumeStep(const QString &step)
 {
+    const QString backend = volumeBackend();
     QProcess p;
-    p.start(QStringLiteral("wpctl"),
-            {QStringLiteral("set-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), step});
+    if (backend == QLatin1String("wpctl")) {
+        p.start(QStringLiteral("wpctl"),
+                {QStringLiteral("set-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), step});
+    } else if (backend == QLatin1String("pactl")) {
+        const bool up = step.endsWith(QLatin1Char('+'));
+        p.start(QStringLiteral("pactl"),
+                {QStringLiteral("set-sink-volume"), QStringLiteral("@DEFAULT_SINK@"),
+                 up ? QStringLiteral("+5%") : QStringLiteral("-5%")});
+    } else if (backend == QLatin1String("amixer")) {
+        p.start(QStringLiteral("amixer"),
+                {QStringLiteral("-q"), QStringLiteral("-c"), QStringLiteral("0"),
+                 QStringLiteral("sset"), QStringLiteral("Master"), step});
+    } else {
+        return;
+    }
     if (!p.waitForFinished(400)) {
         p.kill();
         return;
@@ -1225,9 +1416,21 @@ void VixenSystem::volumeDown()
 
 void VixenSystem::toggleMute()
 {
+    const QString backend = volumeBackend();
     QProcess p;
-    p.start(QStringLiteral("wpctl"),
-            {QStringLiteral("set-mute"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), QStringLiteral("toggle")});
+    if (backend == QLatin1String("wpctl")) {
+        p.start(QStringLiteral("wpctl"),
+                {QStringLiteral("set-mute"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), QStringLiteral("toggle")});
+    } else if (backend == QLatin1String("pactl")) {
+        p.start(QStringLiteral("pactl"),
+                {QStringLiteral("set-sink-mute"), QStringLiteral("@DEFAULT_SINK@"), QStringLiteral("toggle")});
+    } else if (backend == QLatin1String("amixer")) {
+        p.start(QStringLiteral("amixer"),
+                {QStringLiteral("-q"), QStringLiteral("-c"), QStringLiteral("0"),
+                 QStringLiteral("sset"), QStringLiteral("Master"), QStringLiteral("toggle")});
+    } else {
+        return;
+    }
     if (!p.waitForFinished(400)) {
         p.kill();
         return;
