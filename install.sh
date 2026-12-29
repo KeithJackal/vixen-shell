@@ -294,17 +294,38 @@ do_install() {
     touch "$OWNED_LIST" "$RESTORE_LIST" \
           "$STATE/relocated-profiles.txt" "$STATE/dormant-profiles.txt"
 
+    local systemd_mode=0 desktop_service=""
+    if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+        systemd_mode=1
+        if [ -L /etc/systemd/system/display-manager.service ]; then
+            desktop_service="$(basename "$(readlink -f /etc/systemd/system/display-manager.service)")"
+        fi
+        if [ -z "$desktop_service" ] && [ -f /usr/lib/systemd/system/plasma-mobile.service ]; then
+            desktop_service="plasma-mobile.service"
+        fi
+    fi
+
     local fresh_state=0
     if [ ! -f "$STATE/install-info.txt" ]; then
         fresh_state=1
-        detect_desktop_profiles
+        if [ "$systemd_mode" -eq 1 ]; then
+            printf 'systemd=1\n' > "$STATE/systemd-mode.txt"
+            [ -n "$desktop_service" ] && printf '%s\n' "$desktop_service" > "$STATE/systemd-desktop-service.txt"
+            record_restore /etc/systemd/system/display-manager.service
+        else
+            detect_desktop_profiles
+        fi
         {
             printf 'installed=1\n'
             printf 'date=%s\n' "$(date -Iseconds)"
             printf 'arch=%s\n' "$arch"
             printf 'source=%s\n' "$ROOT"
             printf 'repo_commit=%s\n' "$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+            [ "$systemd_mode" -eq 1 ] && printf 'interface=systemd\n'
         } > "$STATE/install-info.txt"
+    elif [ -f "$STATE/systemd-mode.txt" ]; then
+        systemd_mode=1
+        desktop_service="$(cat "$STATE/systemd-desktop-service.txt" 2>/dev/null || true)"
     fi
 
     say "Installing Vixen runtime to /opt/vixen-qt ..."
@@ -394,15 +415,17 @@ do_install() {
         chmod 755 "/usr/local/bin/$base"
     done
 
-    for f in "$ROOT"/system/etc/local.d/*; do
-        [ -f "$f" ] || continue
-        base="$(basename "$f")"
-        record_restore "/etc/local.d/$base"
-        mkdir -p /etc/local.d
-        cp -p "$f" "/etc/local.d/$base"
-        chown root:root "/etc/local.d/$base" 2>/dev/null || true
-        chmod 755 "/etc/local.d/$base"
-    done
+    if [ "$systemd_mode" -eq 0 ]; then
+        for f in "$ROOT"/system/etc/local.d/*; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            record_restore "/etc/local.d/$base"
+            mkdir -p /etc/local.d
+            cp -p "$f" "/etc/local.d/$base"
+            chown root:root "/etc/local.d/$base" 2>/dev/null || true
+            chmod 755 "/etc/local.d/$base"
+        done
+    fi
 
     if [ -f "$ROOT/system/cleanup.sh" ]; then
         cp -p "$ROOT/system/cleanup.sh" /usr/local/sbin/vixen-cleanup
@@ -410,27 +433,39 @@ do_install() {
         chmod 755 /usr/local/sbin/vixen-cleanup
     fi
 
-    install_owned "$ROOT/system/etc/profile.d/99-vixen-qt-tty1.sh" \
-                  /etc/profile.d/99-vixen-qt-tty1.sh
-    chown root:root /etc/profile.d/99-vixen-qt-tty1.sh 2>/dev/null || true
-    chmod 755 /etc/profile.d/99-vixen-qt-tty1.sh
-
-    # Ensure tty1 autologin is active (backup/restore /etc/inittab if changed).
-    if ! grep -Eq '^tty1:.*autologin-root' /etc/inittab 2>/dev/null; then
-        if grep -Eq '^tty1::respawn:/sbin/getty.*tty1' /etc/inittab 2>/dev/null; then
-            record_restore /etc/inittab
-            sed -i 's|^tty1::respawn:/sbin/getty.*|tty1::respawn:/sbin/getty -n -l /usr/local/sbin/autologin-root 38400 tty1 linux|' /etc/inittab
-            say "Enabled tty1 root autologin in /etc/inittab"
-        else
-            warn "/etc/inittab has no expected tty1 getty line; autologin was not modified"
+    if [ "$systemd_mode" -eq 1 ]; then
+        say "Installing systemd display-manager service ..."
+        install_owned "$ROOT/system/etc/systemd/system/vixen-qt.service" \
+                      /etc/systemd/system/vixen-qt.service
+        chmod 644 /etc/systemd/system/vixen-qt.service
+        systemctl daemon-reload
+        if [ -n "$desktop_service" ] && [ "$desktop_service" != "vixen-qt.service" ]; then
+            systemctl disable "$desktop_service" >/dev/null 2>&1 || true
         fi
-    fi
+        systemctl enable vixen-qt.service >/dev/null 2>&1 || warn "Failed to enable vixen-qt.service"
+    else
+        install_owned "$ROOT/system/etc/profile.d/99-vixen-qt-tty1.sh" \
+                      /etc/profile.d/99-vixen-qt-tty1.sh
+        chown root:root /etc/profile.d/99-vixen-qt-tty1.sh 2>/dev/null || true
+        chmod 755 /etc/profile.d/99-vixen-qt-tty1.sh
 
-    # Ensure OpenRC local service runs the installed /etc/local.d hooks.
-    if [ -d /etc/runlevels/default ] && [ ! -e /etc/runlevels/default/local ] && \
-       command -v rc-update >/dev/null 2>&1; then
-        record_restore /etc/runlevels/default/local
-        rc-update add local default >/dev/null 2>&1 || true
+        # Ensure tty1 autologin is active (backup/restore /etc/inittab if changed).
+        if ! grep -Eq '^tty1:.*autologin-root' /etc/inittab 2>/dev/null; then
+            if grep -Eq '^tty1::respawn:/sbin/getty.*tty1' /etc/inittab 2>/dev/null; then
+                record_restore /etc/inittab
+                sed -i 's|^tty1::respawn:/sbin/getty.*|tty1::respawn:/sbin/getty -n -l /usr/local/sbin/autologin-root 38400 tty1 linux|' /etc/inittab
+                say "Enabled tty1 root autologin in /etc/inittab"
+            else
+                warn "/etc/inittab has no expected tty1 getty line; autologin was not modified"
+            fi
+        fi
+
+        # Ensure OpenRC local service runs the installed /etc/local.d hooks.
+        if [ -d /etc/runlevels/default ] && [ ! -e /etc/runlevels/default/local ] && \
+           command -v rc-update >/dev/null 2>&1; then
+            record_restore /etc/runlevels/default/local
+            rc-update add local default >/dev/null 2>&1 || true
+        fi
     fi
 
     sort -u "$OWNED_LIST" -o "$OWNED_LIST"
@@ -439,7 +474,11 @@ do_install() {
     say "Vixen installed successfully."
     say "  Runtime:   /opt/vixen-qt"
     say "  State:     $STATE"
-    say "  Desktop profiles disabled: $(wc -l < "$STATE/relocated-profiles.txt") relocated, $(wc -l < "$STATE/dormant-profiles.txt") dormant"
+    if [ "$systemd_mode" -eq 1 ]; then
+        say "  Interface: systemd service vixen-qt.service (default desktop disabled)"
+    else
+        say "  Desktop profiles disabled: $(wc -l < "$STATE/relocated-profiles.txt") relocated, $(wc -l < "$STATE/dormant-profiles.txt") dormant"
+    fi
     say "  Reboot to start Vixen as the primary interface on boot."
     say "  Undo later from Settings -> Debug -> Restore default desktop, or:"
     say "    /usr/local/sbin/vixen-uninstall --reboot"
@@ -470,8 +509,12 @@ show_status() {
         sed 's/^/  /' "$STATE/install-info.txt"
         say "  Managed runtime/helper files: $(sort -u "$OWNED_LIST" 2>/dev/null | wc -l)"
         say "  Restored-on-uninstall system files: $(wc -l < "$RESTORE_LIST" 2>/dev/null || echo 0)"
-        say "  Relocated desktop profiles: $(cat "$STATE/relocated-profiles.txt" 2>/dev/null | tr '\n' ' ')"
-        say "  Dormant desktop profiles: $(cat "$STATE/dormant-profiles.txt" 2>/dev/null | tr '\n' ' ')"
+        if [ -f "$STATE/systemd-mode.txt" ]; then
+            say "  Systemd service: vixen-qt.service ($(systemctl is-enabled vixen-qt.service 2>/dev/null || echo unknown), $(systemctl is-active vixen-qt.service 2>/dev/null || echo inactive))"
+        else
+            say "  Relocated desktop profiles: $(cat "$STATE/relocated-profiles.txt" 2>/dev/null | tr '\n' ' ')"
+            say "  Dormant desktop profiles: $(cat "$STATE/dormant-profiles.txt" 2>/dev/null | tr '\n' ' ')"
+        fi
     else
         say "Install state: not installed (no $STATE)"
     fi

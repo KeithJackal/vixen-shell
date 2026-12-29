@@ -380,11 +380,16 @@ device clone the repository and run `./build.sh` (or `./install.sh`):
     node; GPU via Mali/libhybris EGL/GLES or DRM + EGL/GLES) and warns/asks
     before continuing if missing;
   - as root installs the runtime to `/opt/vixen-qt`, copies `system/` helper
-    and session scripts to `/usr/local` and `/etc/local.d`, installs
-    `/etc/profile.d/99-vixen-qt-tty1.sh`, disables existing default desktop
-    tty1 profile scripts (recording them so XFCE/Plasma/GNOME/Sway/Hyprland/
-    Weston/etc. can be restored), ensures tty1 autologin, and generates
-    `/opt/vixen-qt/boot/splash-*.raw` from the PNGs;
+    and session scripts to `/usr/local`; on OpenRC installs `/etc/local.d`
+    hooks, `/etc/profile.d/99-vixen-qt-tty1.sh`, disables existing default
+    desktop tty1 profile scripts (recording them so XFCE/Plasma/GNOME/Sway/
+    Hyprland/Weston/etc. can be restored), and ensures tty1 autologin; on
+    systemd installs `vixen-qt.service` (alias `display-manager.service`),
+    disables the previous display-manager service (for example
+    `plasma-mobile.service`) and records it for restore; generates
+    `/opt/vixen-qt/boot/splash-*.raw` from the PNGs (YMP-A1 fbdev splash only;
+    generic DRM/EGLFS target hardware uses the distro boot splash + QML
+    splash);
   - backs up replaced files and profile scripts under
     `/var/lib/vixen-install`;
   - runs `system/cleanup.sh` after installation to remove residual files that

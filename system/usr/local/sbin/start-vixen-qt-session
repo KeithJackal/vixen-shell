@@ -37,11 +37,18 @@ echo "$$" > "$LOCKDIR/pid"
 echo "=== Vixen Qt session starting $(date -Iseconds) pid=$$ ==="
 
 set_backlight_raw() {
-    # Keep both MTK LED/backlight class nodes in sync; each has its own
-    # software cache and either can drive the shared hardware PWM.
+    # YMP-A1 exposes both MTK LED/backlight class nodes with separate software
+    # caches; target hardware usually has a standard /sys/class/backlight node.
     raw="$1"
     printf '%s\n' "$raw" > /sys/class/leds/lcd-backlight/brightness 2>/dev/null || true
     printf '%s\n' "$raw" > /sys/class/backlight/lcd-backlight/brightness 2>/dev/null || true
+    for f in /sys/class/backlight/*/brightness; do
+        [ -f "$f" ] || continue
+        case "$f" in
+            /sys/class/backlight/lcd-backlight/brightness) continue ;;
+        esac
+        printf '%s\n' "$raw" > "$f" 2>/dev/null || true
+    done
 }
 
 sync_backlight_classes() {
@@ -54,8 +61,8 @@ sync_backlight_classes() {
 
 restore_backlight() {
     # The shell blanks the display controller on screen-off; make sure a
-    # crash/restart or session teardown always resumes it before showing
-    # the splash or restoring the backlight.
+    # crash/restart or session teardown always resumes it before showing the
+    # splash or restoring the backlight.
     printf '0\n' > /sys/class/graphics/fb0/blank 2>/dev/null || true
     if [ -s "$SAVED_BACKLIGHT" ]; then
         cur=$(cat /sys/class/leds/lcd-backlight/brightness 2>/dev/null || echo 1)
@@ -63,10 +70,20 @@ restore_backlight() {
         case "$raw" in
             ''|*[!0-9]*) ;;
             *)
-                if [ "$cur" = "0" ]; then
-                    set_backlight_raw "$raw"
+                if [ -e /sys/class/leds/lcd-backlight/brightness ] || [ -e /sys/class/backlight/lcd-backlight/brightness ]; then
+                    if [ "$cur" = "0" ]; then
+                        set_backlight_raw "$raw"
+                    else
+                        sync_backlight_classes
+                    fi
                 else
-                    sync_backlight_classes
+                    for f in /sys/class/backlight/*/brightness; do
+                        [ -f "$f" ] || continue
+                        gcur=$(cat "$f" 2>/dev/null || echo "")
+                        if [ "$gcur" = "0" ]; then
+                            printf '%s\n' "$raw" > "$f" 2>/dev/null || true
+                        fi
+                    done
                 fi
                 ;;
         esac
@@ -79,6 +96,12 @@ boot_logs_enabled() {
 }
 
 show_boot_splash_raw() {
+    # The pre-rendered raw splash targets the YMP-A1 736x1280 fbdev panel.
+    # Other target hardware uses its own boot splash/kernel fb and the QML
+    # splash once the shell starts.
+    if [ ! -e /dev/mtk_disp_mgr ] && [ ! -d /sys/class/misc/mali0 ]; then
+        return 0
+    fi
     # Paint the static logo directly into both fb pages (same image as the
     # shell QML splash) so cold boots and soft reboots have no black gap.
     if [ -x /opt/vixen-qt/boot/update-splash-links.sh ]; then
@@ -164,8 +187,8 @@ if command -v pipewire >/dev/null 2>&1; then
     rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock"
 fi
 
-if command -v amixer >/dev/null 2>&1; then
-    # Speaker output path (stock mixer_paths speaker_output).
+if command -v amixer >/dev/null 2>&1 && [ -e /dev/mtk_disp_mgr ]; then
+    # YMP-A1 MTK mixer paths (stock speaker_output/builtin_Mic_Mic1).
     amixer -c 0 cset numid=55 0 >/dev/null 2>&1
     amixer -c 0 cset numid=56 4 >/dev/null 2>&1
     amixer -c 0 cset numid=4 1  >/dev/null 2>&1
@@ -224,17 +247,35 @@ else
     echo "[session] no supported audio server found; continuing without session audio daemon"
 fi
 
-# Mali/libhybris EGL/GLES on fbdev + Qt Quick Wayland compositor shell.
-export LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib
-export HYBRIS_LINKER_DIR=/opt/mali/lib/libhybris/linker
-export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/vendor/lib64:/vendor/lib64/egl:/system/lib64/egl:/odm/lib64
-export HYBRIS_ANDROID_SDK_VERSION=30
-export HYBRIS_EGLPLATFORM=fbdev
-export QT_QPA_PLATFORM=eglfs
-export QT_QPA_EGLFS_FB=/dev/fb0
-export QT_QPA_EGLFS_INTEGRATION=none
-export QT_QPA_EGLFS_FORCE888=1
-export QT_WAYLAND_SERVER_BUFFER_INTEGRATION=shm-emulation-server
+# Display/GPU stack: YMP-A1 uses libhybris/Mali fbdev; other target hardware
+# uses the system Mesa/DRM/GBM EGLFS stack (or an explicit override via env).
+if [ -f /opt/mali/lib/libhybris/eglplatform_fbdev.so ] && \
+   { [ -e /dev/mali0 ] || [ -d /sys/class/misc/mali0 ]; }; then
+    export LD_LIBRARY_PATH=/opt/mali/lib:/usr/lib:/lib
+    export HYBRIS_LINKER_DIR=/opt/mali/lib/libhybris/linker
+    export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/vendor/lib64:/vendor/lib64/egl:/system/lib64/egl:/odm/lib64
+    export HYBRIS_ANDROID_SDK_VERSION=30
+    export HYBRIS_EGLPLATFORM=fbdev
+    export QT_QPA_PLATFORM=eglfs
+    export QT_QPA_EGLFS_FB=/dev/fb0
+    export QT_QPA_EGLFS_INTEGRATION=none
+    export QT_QPA_EGLFS_FORCE888=1
+    export QT_WAYLAND_SERVER_BUFFER_INTEGRATION=shm-emulation-server
+else
+    unset LD_LIBRARY_PATH HYBRIS_LINKER_DIR HYBRIS_LD_LIBRARY_PATH
+    unset HYBRIS_ANDROID_SDK_VERSION HYBRIS_EGLPLATFORM
+    unset QT_QPA_EGLFS_FB QT_QPA_EGLFS_INTEGRATION QT_QPA_EGLFS_FORCE888
+    export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-eglfs}"
+    if [ "$QT_QPA_PLATFORM" = "eglfs" ]; then
+        export QT_QPA_EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
+        export QT_QPA_EGLFS_FORCE888=1
+    fi
+    if [ -f /usr/lib/qt6/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-linux-dmabuf-unstable-v1.so ]; then
+        export QT_WAYLAND_SERVER_BUFFER_INTEGRATION="${QT_WAYLAND_SERVER_BUFFER_INTEGRATION:-linux-dmabuf-unstable-v1}"
+    else
+        export QT_WAYLAND_SERVER_BUFFER_INTEGRATION="${QT_WAYLAND_SERVER_BUFFER_INTEGRATION:-shm-emulation-server}"
+    fi
+fi
 export QT_IM_MODULE=qtvirtualkeyboard
 
 # CPU policy: use all available cores (no MTK L_ONLY cluster restriction, no

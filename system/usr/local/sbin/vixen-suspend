@@ -32,6 +32,21 @@ audio_playing() {
     return 1
 }
 
+external_power_online() {
+    for ps in /sys/class/power_supply/*; do
+        [ -d "$ps" ] || continue
+        type=$(cat "$ps/type" 2>/dev/null)
+        case "$type" in
+            USB|Mains|AC|USB_PD|Wireless) ;;
+            *) continue ;;
+        esac
+        if [ "$(cat "$ps/online" 2>/dev/null)" = "1" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 log "suspend loop starting"
 audio_deferred=0
 while [ ! -e "$STOP" ]; do
@@ -42,7 +57,7 @@ while [ ! -e "$STOP" ]; do
         break
     fi
     usb=$(cat /sys/class/power_supply/usb/online 2>/dev/null)
-    if [ "$usb" = "1" ]; then
+    if [ "$usb" = "1" ] || external_power_online; then
         sleep 2
         continue
     fi

@@ -25,6 +25,15 @@ if [ ! -d "$STATE" ]; then
     exit 1
 fi
 
+SYSTEMD_MODE=0
+if [ -f "$STATE/systemd-mode.txt" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    SYSTEMD_MODE=1
+fi
+if [ "$SYSTEMD_MODE" -eq 1 ]; then
+    systemctl stop vixen-qt.service >/dev/null 2>&1 || true
+    systemctl disable vixen-qt.service >/dev/null 2>&1 || true
+fi
+
 # 1. Remove the Vixen tty1 startup hook and restore default desktop startup.
 rm -f /etc/profile.d/99-vixen-qt-tty1.sh
 
@@ -87,6 +96,22 @@ if [ -f "$STATE/restore-files.txt" ]; then
             log "removed $target"
         fi
     done < "$STATE/restore-files.txt"
+fi
+
+if [ "$SYSTEMD_MODE" -eq 1 ]; then
+    rm -f /etc/systemd/system/vixen-qt.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    desktop_service="$(cat "$STATE/systemd-desktop-service.txt" 2>/dev/null || true)"
+    if [ -z "$desktop_service" ] && [ -f /usr/lib/systemd/system/plasma-mobile.service ]; then
+        desktop_service="plasma-mobile.service"
+    fi
+    if [ -n "$desktop_service" ]; then
+        systemctl enable "$desktop_service" >/dev/null 2>&1 || true
+        if [ "$REBOOT" -ne 1 ]; then
+            systemctl start "$desktop_service" >/dev/null 2>&1 || true
+        fi
+        log "restored systemd display-manager service: $desktop_service"
+    fi
 fi
 
 # 3. Remove Vixen-owned runtime and helper files.

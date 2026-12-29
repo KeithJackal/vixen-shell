@@ -228,7 +228,13 @@ cmd_restore_desktop() {
         exit 1
     fi
     : > /run/vixen-qt-session-stop
-    setsid /usr/local/sbin/vixen-uninstall --reboot >/var/log/vixen-uninstall.log 2>&1 </dev/null &
+    if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --quiet --unit=vixen-uninstall --on-active=1 --collect \
+            /usr/local/sbin/vixen-uninstall --reboot >/var/log/vixen-uninstall.log 2>&1 || \
+            setsid /usr/local/sbin/vixen-uninstall --reboot >/var/log/vixen-uninstall.log 2>&1 </dev/null &
+    else
+        setsid /usr/local/sbin/vixen-uninstall --reboot >/var/log/vixen-uninstall.log 2>&1 </dev/null &
+    fi
     exit 0
 }
 
