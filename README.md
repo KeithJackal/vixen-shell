@@ -103,122 +103,6 @@ the **AArch64** target hardware. The device build uses the exact same source
 files and build script as desktop builds, so debugging and feature development
 stay in one tree with no device-only fork.
 
-## Features
-
-- Qt Quick + Qt Wayland Compositor home screen at 720×1280: status bar, app
-  tiles, optional full-bleed wallpaper, now-playing integration, lock screen,
-  power menu, Quick Settings, virtual keyboard, volume/media OSDs and
-  gesture-driven app switching.
-- Theme engine with six accents (orange, blue, green, violet, pink, red) and
-  accent/black/light background modes; shared `VixenTheme` palette consumed by
-  every shell surface.
-- **Lockscreen and Quick Settings status:** the lockscreen shows a left-anchored
-  Wi-Fi/Bluetooth/icon-only battery row below the date, with a slide/fade
-  charging bolt and charging-only text in the bottom row. Quick Settings centres
-  the battery percentage against the icon and shows `USB`/`AC` underneath when
-  plugged in, animating both lines back to vertical centre when unplugged.
-- **Global overlay motion:** shared scale-and-fade popup transitions
-  (`VixenOverlay` / `VixenPopupCard`) drive the power menu, OSDs and bundled
-  app dialogs/overlays consistently.
-- **Status bar and brightness polish:** while charging, a themed bolt icon
-  slides in from the right of the battery with a fade while the battery and
-  radio icons shift smoothly to make room (and slides/fades back out when
-  charging stops). The Quick Settings and Settings brightness sliders animate
-  automatic brightness changes (idle dim/restore and external updates) while
-  user drags remain immediate.
-- Foreground Wayland app lifecycle with the `org.vixen.App.<id>` D-Bus control
-  protocol and `org.vixen.Shell` service (documented in `docs/APPS.md`).
-  External host apps can be discovered, added and launched from Settings →
-  Home / Apps → Install apps; they receive mobile form-factor environment
-  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
-  `QT_SCALE_FACTOR=2.0`) so adaptive phone interfaces pick their mobile layout.
-- Hardware-aware `VixenSystem` backend:
-  - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
-    detection, sysfs battery/charging, libhybris/Mali client environment,
-    Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
-    NetworkManager and WirePlumber integrations. Screen-off blanks the
-    framebuffer through `/sys/class/graphics/fb0/blank` and invokes the
-    optional `vixen-power-policy`, `vixen-suspend` and on-demand
-    `vixen-connectivity` helpers when present (no-ops on other systems);
-    Settings detects CONNSYS hardware while radios are powered down so
-    Wi-Fi/Bluetooth toggles remain usable.
-  - **Generic Linux (x86_64/AArch64):** asset directory resolved relative to
-    the executable, standard `/sys/class/backlight/*` and
-    `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
-    graceful no-ops when device hardware or desktop services are absent.
-- **Dynamic DPI/aspect-aware scaling:** shell UI and every bundled Qt Quick app
-  share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform scale per
-  display, never stretched, with automatic DPI scaling relative to the
-  330 DPI test-hardware baseline (Qt metrics/EDID/Android density props, with
-  `VIXEN_SCREEN_DPI` override) so high-DPI target panels keep the same
-  physical element size. Settings → Display → **UI scaling** configures
-  automatic DPI scaling and a 75–125% scale multiplier live; tall displays
-  expand layouts vertically, wide displays centre the phone-width content
-  column, and near-square/high-DPI portrait displays expand horizontally when
-  the app allows spanning (override per app with
-  `vixenHorizontalSpan: "allow" | "block"`). The compositor sends live Wayland
-  xdg configure sizes so apps rescale when the shell window resizes, with a
-  slight OutCubic transition when scaling changes. The status bar always spans the full viewable width with left/right
-  groups anchored to the edges and a centred clock. Settings → Debug →
-  “Disable GPU acceleration” switches bundled apps to the Qt Quick software
-  renderer on their next launch (runtime marker; useful on host GPUs).
-- Bundled apps are built together with the shell and staged into
-  `<data-dir>/apps/`: Music (GStreamer + TagLib), Files, Settings, Terminal,
-  Notes (Qt 6 Quick + Wayland), and Browser (Python/GTK3/WebKit2GTK wrapper
-  and script). App QML and shared helpers resolve from the same data directory;
-  Settings wallpaper/theme assets and Browser settings follow the same
-  portable fallback paths as the shell.
-- Additional compatible app binaries dropped into `<data-dir>/apps/` are
-  launched with the historical `/opt/vixen-qt/apps/...` command lines rewritten
-  to the resolved data directory automatically.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-## Repository layout
-
-| Path | Purpose |
-| --- | --- |
-| `src/main.cpp` | Native entry point: QQuickWindow setup, VixenSystem context object, QML loading, optional raw framebuffer splash hold. |
-| `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
-| `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
-| `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
-| `src/shell-identity.h` | Shell name/version (`Vixen 1.5.2`). |
-| `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
-| `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
-| `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
-| `qml/VixenHeaderFilter.qml` | System-standard header with inline expanding filter/sort dropdown (no card background, extending accent divider). |
-| `qml/VixenContextTransition.qml` | Shared forward context-menu transition helper. |
-| `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
-| `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
-| `qml/QtQuick/VirtualKeyboard/Styles/vixen/` | Custom Vixen virtual-keyboard style (themed live). |
-| `assets/icons/` | SVG icon set, including light-theme accent variants. |
-| `assets/wallpapers/` | Built-in SVG wallpapers. |
-| `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
-| `apps/` | Note about the bundled apps and optional additional drop-ins. |
-| `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
-| `system/` | Target session/helper scripts, boot-splash raw generator and uninstall helper installed by `install.sh`. |
-| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`; on target hardware prompts to run manually or install as primary interface. |
-| `install.sh` | Full installation / revert / status / Wayland+GPU check script for target hardware. |
 
 ## Building
 
@@ -247,24 +131,6 @@ Build and stage for the host architecture:
 ```sh
 ./build.sh --arch x86_64
 ```
-
-Build for the Meizu/YMP-A1 target (AArch64):
-
-```sh
-./build.sh --arch aarch64
-```
-
-The script produces:
-
-```text
-build/<arch>/moc_vixensystem.cpp      generated Qt meta-object source
-dist/<arch>/bin/vixen-shell           shell executable
-dist/<arch>/share/vixen/apps/   bundled app binaries + QML + Browser scripts
-dist/<arch>/share/vixen/        staged runtime assets (shell.qml, qml/, icons/, wallpapers/, boot/)
-```
-
-`--clean` removes previous `build/<arch>` and `dist/<arch>` first;
-`--arch host` selects `x86_64` or `aarch64` from `uname -m`.
 
 ### On-device build and primary-interface install
 
@@ -414,6 +280,127 @@ choose an appropriate `QT_QPA_PLATFORM` for your session (for example
 `wayland`, `xcb`, `eglfs`, or `offscreen` for a headless smoke test). The shell
 creates the nested Wayland socket `wayland-vixen` for its client apps, and the
 bundled apps are found automatically in `<data-dir>/apps/`.
+
+
+## Features
+
+- Qt Quick + Qt Wayland Compositor home screen, status bar, app
+  tiles, optional full-bleed wallpaper, now-playing integration, lock screen,
+  power menu, Quick Settings, virtual keyboard, volume/media OSDs and
+  gesture-driven app switching.
+- Theme engine with six accents (orange, blue, green, violet, pink, red) and
+  accent/black/light background modes; shared `VixenTheme` palette consumed by
+  every shell surface.
+- **Lockscreen and Quick Settings status:** the lockscreen shows a left-anchored
+  Wi-Fi/Bluetooth/icon-only battery row below the date, with a slide/fade
+  charging bolt and charging-only text in the bottom row. Quick Settings centres
+  the battery percentage against the icon and shows `USB`/`AC` underneath when
+  plugged in, animating both lines back to vertical centre when unplugged.
+- **Global overlay motion:** shared scale-and-fade popup transitions
+  (`VixenOverlay` / `VixenPopupCard`) drive the power menu, OSDs and bundled
+  app dialogs/overlays consistently.
+- **Status bar and brightness polish:** while charging, a themed bolt icon
+  slides in from the right of the battery with a fade while the battery and
+  radio icons shift smoothly to make room (and slides/fades back out when
+  charging stops). The Quick Settings and Settings brightness sliders animate
+  automatic brightness changes (idle dim/restore and external updates) while
+  user drags remain immediate.
+- Foreground Wayland app lifecycle with the `org.vixen.App.<id>` D-Bus control
+  protocol and `org.vixen.Shell` service (documented in `docs/APPS.md`).
+  External host apps can be discovered, added and launched from Settings →
+  Home / Apps → Install apps; they receive mobile form-factor environment
+  (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
+  `QT_SCALE_FACTOR=2.0`) so adaptive phone interfaces pick their mobile layout.
+- Hardware-aware `VixenSystem` backend:
+  - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
+    detection, sysfs battery/charging, libhybris/Mali client environment,
+    Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
+    NetworkManager and WirePlumber integrations. Screen-off blanks the
+    framebuffer through `/sys/class/graphics/fb0/blank` and invokes the
+    optional `vixen-power-policy`, `vixen-suspend` and on-demand
+    `vixen-connectivity` helpers when present (no-ops on other systems);
+    Settings detects CONNSYS hardware while radios are powered down so
+    Wi-Fi/Bluetooth toggles remain usable.
+  - **Generic Linux (x86_64/AArch64):** asset directory resolved relative to
+    the executable, standard `/sys/class/backlight/*` and
+    `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
+    graceful no-ops when device hardware or desktop services are absent.
+- **Dynamic DPI/aspect-aware scaling:** shell UI and every bundled Qt Quick app
+  share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform scale per
+  display, never stretched, with automatic DPI scaling relative to the
+  330 DPI test-hardware baseline (Qt metrics/EDID/Android density props, with
+  `VIXEN_SCREEN_DPI` override) so high-DPI target panels keep the same
+  physical element size. Settings → Display → **UI scaling** configures
+  automatic DPI scaling and a 75–125% scale multiplier live; tall displays
+  expand layouts vertically, wide displays centre the phone-width content
+  column, and near-square/high-DPI portrait displays expand horizontally when
+  the app allows spanning (override per app with
+  `vixenHorizontalSpan: "allow" | "block"`). The compositor sends live Wayland
+  xdg configure sizes so apps rescale when the shell window resizes, with a
+  slight OutCubic transition when scaling changes. The status bar always spans the full viewable width with left/right
+  groups anchored to the edges and a centred clock. Settings → Debug →
+  “Disable GPU acceleration” switches bundled apps to the Qt Quick software
+  renderer on their next launch (runtime marker; useful on host GPUs).
+- Bundled apps are built together with the shell and staged into
+  `<data-dir>/apps/`: Music (GStreamer + TagLib), Files, Settings, Terminal,
+  Notes (Qt 6 Quick + Wayland), and Browser (Python/GTK3/WebKit2GTK wrapper
+  and script). App QML and shared helpers resolve from the same data directory;
+  Settings wallpaper/theme assets and Browser settings follow the same
+  portable fallback paths as the shell.
+- Additional compatible app binaries dropped into `<data-dir>/apps/` are
+  launched with the historical `/opt/vixen-qt/apps/...` command lines rewritten
+  to the resolved data directory automatically.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/main.cpp` | Native entry point: QQuickWindow setup, VixenSystem context object, QML loading, optional raw framebuffer splash hold. |
+| `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
+| `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
+| `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
+| `src/shell-identity.h` | Shell name/version (`Vixen 1.5.2`). |
+| `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
+| `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
+| `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
+| `qml/VixenHeaderFilter.qml` | System-standard header with inline expanding filter/sort dropdown (no card background, extending accent divider). |
+| `qml/VixenContextTransition.qml` | Shared forward context-menu transition helper. |
+| `qml/apps/` | QML UI for the bundled Music, Files, Settings, Terminal and Notes apps. |
+| `apps-src/` | C++ sources for the bundled apps plus Browser launcher/script. |
+| `qml/QtQuick/VirtualKeyboard/Styles/vixen/` | Custom Vixen virtual-keyboard style (themed live). |
+| `assets/icons/` | SVG icon set, including light-theme accent variants. |
+| `assets/wallpapers/` | Built-in SVG wallpapers. |
+| `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
+| `apps/` | Note about the bundled apps and optional additional drop-ins. |
+| `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
+| `system/` | Target session/helper scripts, boot-splash raw generator and uninstall helper installed by `install.sh`. |
+| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`; on target hardware prompts to run manually or install as primary interface. |
+| `install.sh` | Full installation / revert / status / Wayland+GPU check script for target hardware. |
+
+
 
 Optional environment overrides (useful for tests and desktop setups):
 
