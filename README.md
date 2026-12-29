@@ -99,9 +99,8 @@ New in 1.5.2:
 
 
 The shell can be built and run on ordinary Linux desktops (**x86_64**) and on
-the **AArch64** target hardware. The device build uses the exact same source
-files and build script as desktop builds, so debugging and feature development
-stay in one tree with no device-only fork.
+**AArch64** Linux systems. The same source files and build script are used
+across platforms, so debugging and feature development stay in one tree.
 
 
 ## Building
@@ -132,127 +131,6 @@ Build and stage for the host architecture:
 ./build.sh --arch x86_64
 ```
 
-### On-device build and primary-interface install
-
-On target hardware the same repository can be cloned and built natively:
-
-```sh
-git clone <repository-url> vixen-shell
-cd vixen-shell
-./build.sh
-```
-
-On a Linux device `./build.sh` builds natively with the system Qt 6
-libraries. `system/deps.sh` detects the distribution package manager
-(`apk` on Alpine/postmarketOS, `apt-get` on Debian/Ubuntu, `pacman` on
-Arch/EndeavourOS/Manjaro, plus `dnf`/`zypper`/`xbps-install`) and maps the
-required build and runtime packages for that distro. Missing packages
-(`g++`, Qt 6 base/declarative, GStreamer, TagLib, Qt 6 runtime/QML modules,
-PipeWire, ALSA, BlueZ, GTK/WebKit/Python helpers) are installed automatically
-with retries (using `sudo` when not root). After a successful device build it
-asks:
-
-```text
-What would you like to do next?
-  1) Compile and run manually (no system changes)
-  2) Install Vixen as the primary interface (full installation)
-```
-
-Option 1 leaves `dist/<arch>/` ready to run inside an active Wayland session
-with `dist/aarch64/bin/vixen-shell`. Option 2 runs `./install.sh --install`,
-shows the full-installation disclaimer and asks for confirmation, then:
-
-- checks runtime dependencies and automatically installs any missing packages
-  using the detected distro package manager;
-- checks Wayland compatibility and GPU acceleration (Qt Wayland platform
-  plugin + QtWayland Compositor QML + active Wayland session, Mali/libhybris
-  EGL or DRM render node with EGL/GLES); if nothing is detected it warns and
-  asks whether to continue anyway;
-- installs the runtime to `/opt/vixen-qt`, the session/helper scripts under
-  `/usr/local` and `/etc/local.d`, the Vixen tty1 startup hook, and the boot
-  splash/logo assets under `/opt/vixen-qt/boot` (raw framebuffer variants are
-  generated from the PNGs);
-- detects and disables the current desktop's tty1 autostart profile
-  (XFCE/Plasma/GNOME/Sway/Hyprland/Weston/etc., any `/etc/profile.d` script
-  launching a desktop on `/dev/tty1`), recording disabled/dormant profiles so
-  the exact default desktop environment can be restored;
-- backs up replaced system files and profile scripts under
-  `/var/lib/vixen-install`;
-- after installation, cleans up residual files that are no longer needed to
-  free space: `build/<arch>` / `dist/<arch>` build outputs from the source
-  tree, package-manager caches, and build-only dependencies that were
-  auto-installed for compilation (runtime and bundled-app packages are kept).
-
-The bootloader, boot partition images and preloader are never modified. After
-installation, reboot to start Vixen. Existing Vixen user settings under
-`/root/.config/Vixen` are preserved.
-
-`./install.sh --install` can also be run directly (it builds first if needed);
-`./install.sh --from-build` installs an existing `dist/` tree; `--dry-run`
-runs checks/prompts without changing files; `--check` prints only the
-Wayland/GPU compatibility result; `--status` shows install/default-desktop
-state.
-
-To reverse the installation and return to the default desktop environment:
-
-- Settings → Debug → **Restore default desktop** (two-step confirmation: the
-  second warning explains that all Vixen data will be permanently deleted),
-  or
-- `./install.sh --uninstall --reboot` / `/usr/local/sbin/vixen-uninstall --reboot`.
-
-The uninstaller re-enables the recorded default desktop tty1 profile (including
-dormant `*.sh.disabled` profiles), restores replaced platform files from
-backup, and removes everything Vixen added: `/opt/vixen-qt`, Vixen helper
-scripts and local.d hooks (including any legacy/pre-existing Vixen copies that
-are no longer needed), auto-installed packages, and all Vixen configs, caches,
-wallpapers, notes, logs, runtime markers and temporary files. Pre-existing
-system helpers such as tty1 autologin and platform local.d scripts (backlight,
-console blanking, SD automount, Mali mounts) are kept.
-
-### AArch64 / YMP-A1 cross build
-
-`build.sh --arch aarch64` uses the project's existing `mali-build` Docker
-container when available (Alpine AArch64 musl cross compiler + Qt 6.12.1
-headers/libs and Wayland sysroot under `/build`). Override the container name
-with `VIXEN_BUILD_CONTAINER`. To use another cross toolchain without Docker:
-
-```sh
-AARCH64_CXX=aarch64-linux-gnu-g++ \
-AARCH64_QT_INCLUDE=/path/to/aarch64/qt6/include \
-AARCH64_QT_LIBDIR=/path/to/aarch64/qt6/lib \
-VIXEN_BUILD_CONTAINER=none ./build.sh --arch aarch64 --clean
-```
-
-The script links the same Qt 6 modules as the device build
-(`Qt6Quick`, `Qt6Qml`, `Qt6Gui`, `Qt6DBus`, `Qt6Core`) and targets the YMP-A1
-Qt 6.12.1 ABI. The output binary includes all target hardware hooks at
-runtime; no separate device-only source tree is required.
-
-### Deploying to the YMP-A1 device (existing workflow)
-
-The standalone tree is drop-in compatible with the device's current
-`/opt/vixen-qt` layout: no session-script changes, version bump, or separate
-device fork are needed. For a normal update:
-
-```sh
-./build.sh --arch aarch64
-# copy shell + bundled app binaries and QML/scripts to the device
-scp dist/aarch64/bin/vixen-shell root@<device>:/opt/vixen-qt/vixen-shell.new
-scp dist/aarch64/share/vixen/apps/vixen-* root@<device>:/opt/vixen-qt/apps/
-scp dist/aarch64/share/vixen/apps/*.qml root@<device>:/opt/vixen-qt/apps/
-scp src/main.cpp src/vixensystem.cpp src/vixensystem.h src/vixen-paths.h \
-    src/vixen-theme.h src/shell-identity.h root@<device>:/opt/vixen-qt/src/
-scp qml/shell.qml root@<device>:/opt/vixen-qt/shell.qml
-# then on device: chmod +x /opt/vixen-qt/vixen-shell.new &&
-#   mv /opt/vixen-qt/vixen-shell.new /opt/vixen-qt/vixen-shell
-```
-
-Copy `qml/QtQuick/VirtualKeyboard/Styles/vixen/style.qml` and any changed
-icons/boot assets to the same relative paths under `/opt/vixen-qt/` when those
-files are updated. The existing manual device compile command in
-`docs/BUILD.md` continues to work after adding `vixen-paths.h` to
-`/opt/vixen-qt/src/`; `VixenPaths` resolves `/opt/vixen-qt` automatically.
-
 ## Running
 
 From the staged build tree:
@@ -269,14 +147,9 @@ From the staged build tree:
 1. `VIXEN_DATA_DIR` environment variable if set.
 2. `<exe-dir>/../share/vixen` when it contains `shell.qml` (staged
    standalone layout above).
-3. `/opt/vixen-qt` when it contains `shell.qml` (YMP-A1 device layout; all
-   existing session scripts and paths remain unchanged).
-4. Fallback relative `<exe-dir>/../share/vixen`.
+3. Fallback relative `<exe-dir>/../share/vixen`.
 
-On the device the session script starts `/opt/vixen-qt/vixen-shell` with the
-existing Qt EGLFS/libhybris environment, so deploying the AArch64 binary to
-`/opt/vixen-qt/vixen-shell` is identical to the existing workflow. On a desktop
-choose an appropriate `QT_QPA_PLATFORM` for your session (for example
+Choose an appropriate `QT_QPA_PLATFORM` for your session (for example
 `wayland`, `xcb`, `eglfs`, or `offscreen` for a headless smoke test). The shell
 creates the nested Wayland socket `wayland-vixen` for its client apps, and the
 bundled apps are found automatically in `<data-dir>/apps/`.
@@ -311,20 +184,12 @@ bundled apps are found automatically in `<data-dir>/apps/`.
   Home / Apps → Install apps; they receive mobile form-factor environment
   (`QT_QUICK_CONTROLS_MOBILE=true`, `PLASMA_PLATFORM=phone:handset`,
   `QT_SCALE_FACTOR=2.0`) so adaptive phone interfaces pick their mobile layout.
-- Hardware-aware `VixenSystem` backend:
-  - **YMP-A1 target:** MTK LED/backlight dual-node sync, ACCDET headphone
-    detection, sysfs battery/charging, libhybris/Mali client environment,
-    Boot splash raw framebuffer hold and `update-splash-links.sh`, BlueZ,
-    NetworkManager and WirePlumber integrations. Screen-off blanks the
-    framebuffer through `/sys/class/graphics/fb0/blank` and invokes the
-    optional `vixen-power-policy`, `vixen-suspend` and on-demand
-    `vixen-connectivity` helpers when present (no-ops on other systems);
-    Settings detects CONNSYS hardware while radios are powered down so
-    Wi-Fi/Bluetooth toggles remain usable.
-  - **Generic Linux (x86_64/AArch64):** asset directory resolved relative to
-    the executable, standard `/sys/class/backlight/*` and
-    `/sys/class/power_supply/*` fallbacks, user runtime/log paths, and
-    graceful no-ops when device hardware or desktop services are absent.
+- Hardware-aware `VixenSystem` backend: auto-detects standard Linux
+  `/sys/class/backlight/*`, `/sys/class/power_supply/*` and input devices, with
+  optional platform integrations for GPU/display, boot splash, power and
+  connectivity helpers. Desktop/other Linux systems resolve assets relative to
+  the executable and keep runtime/log/debug files in user-writable locations;
+  unavailable hardware or desktop services degrade gracefully.
 - **Dynamic DPI/aspect-aware scaling:** shell UI and every bundled Qt Quick app
   share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform scale per
   display, never stretched, with automatic DPI scaling relative to the
@@ -348,8 +213,7 @@ bundled apps are found automatically in `<data-dir>/apps/`.
   Settings wallpaper/theme assets and Browser settings follow the same
   portable fallback paths as the shell.
 - Additional compatible app binaries dropped into `<data-dir>/apps/` are
-  launched with the historical `/opt/vixen-qt/apps/...` command lines rewritten
-  to the resolved data directory automatically.
+  launched from the resolved data directory automatically.
   
 
 
@@ -380,11 +244,11 @@ bundled apps are found automatically in `<data-dir>/apps/`.
 | --- | --- |
 | `src/main.cpp` | Native entry point: QQuickWindow setup, VixenSystem context object, QML loading, optional raw framebuffer splash hold. |
 | `src/vixensystem.{h,cpp}` | Qt/QML backend: pollers, theme loading, app processes, D-Bus controls, power/idle/screen state, hardware adaptation. |
-| `src/vixen-paths.h` | Documented runtime path resolution (device `/opt/vixen-qt` or standalone prefix; runtime/log/debug fallbacks). |
+| `src/vixen-paths.h` | Documented runtime path resolution (standalone prefix, overrides and fallbacks). |
 | `src/vixen-theme.h` | Shared Vixen color/theme derivation functions. |
 | `src/shell-identity.h` | Shell name/version (`Vixen 1.5.2`). |
 | `qml/shell.qml` | Complete declarative shell UI and Wayland compositor surface. |
-| `qml/VixenViewport.qml` | Shared aspect-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
+| `qml/VixenViewport.qml` | Shared aspect/DPI-aware viewport metrics (uniform scale, content centring, horizontal-span policy) for shell and apps. |
 | `qml/VixenMotion.js`, `qml/VixenOverlay.qml`, `qml/VixenPopupCard.qml` | Shared motion contract, global overlay backdrop and animated popup-card components. |
 | `qml/VixenHeaderFilter.qml` | System-standard header with inline expanding filter/sort dropdown (no card background, extending accent divider). |
 | `qml/VixenContextTransition.qml` | Shared forward context-menu transition helper. |
@@ -395,10 +259,8 @@ bundled apps are found automatically in `<data-dir>/apps/`.
 | `assets/wallpapers/` | Built-in SVG wallpapers. |
 | `assets/boot/` | Pre-rendered 12-variant boot splash PNGs and `update-splash-links.sh`. |
 | `apps/` | Note about the bundled apps and optional additional drop-ins. |
-| `docs/` | Full architectural, app-protocol, session, build and snapshot documentation. |
-| `system/` | Target session/helper scripts, boot-splash raw generator and uninstall helper installed by `install.sh`. |
-| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`; on target hardware prompts to run manually or install as primary interface. |
-| `install.sh` | Full installation / revert / status / Wayland+GPU check script for target hardware. |
+| `docs/` | Architectural, app-protocol, session and build documentation. |
+| `build.sh` | Architecture-aware build/stage script for `x86_64` and `aarch64`. |
 
 
 
@@ -408,9 +270,9 @@ Optional environment overrides (useful for tests and desktop setups):
 | --- | --- |
 | `VIXEN_DATA_DIR` | Explicit runtime asset directory. |
 | `VIXEN_SHELL_QML` | Load a specific `shell.qml` path during development. |
-| `VIXEN_DEBUG_DIR` | Debug marker directory (defaults to `/run/vixen-debug` on device/root, runtime dir otherwise). |
+| `VIXEN_DEBUG_DIR` | Debug marker directory. |
 | `VIXEN_RUN_DIR` | State file directory for `vixen-qt-backlight-saved`/`vixen-qt-session-stop`. |
-| `VIXEN_LOG_DIR` | Per-app log directory (default `/var/log` on device, runtime logs dir otherwise). |
+| `VIXEN_LOG_DIR` | Per-app log directory (`/var/log` when root, runtime logs dir otherwise). |
 | `VIXEN_BACKLIGHT_DIR` | Explicit backlight/LED sysfs directory. |
 | `VIXEN_BATTERY_DIR` | Explicit battery power-supply sysfs directory. |
 | `VIXEN_SETTINGS_CONF` | Config file used by `assets/boot/update-splash-links.sh`. |
@@ -421,30 +283,23 @@ Optional environment overrides (useful for tests and desktop setups):
 | `VIXEN_FULLSCREEN` | Set to `1` to start the host shell fullscreen. |
 
 Settings are stored through `QSettings("Vixen", "vixen-shell")` and
-`QSettings("Vixen", "vixen-settings")` (on the device: `/root/.config/Vixen/`;
-on a desktop user session: `$XDG_CONFIG_HOME/Vixen/`).
+`QSettings("Vixen", "vixen-settings")` (user config location:
+`$XDG_CONFIG_HOME/Vixen/`).
 
-## Hardware adaptation notes
+## Platform notes
 
-- **YMP-A1 target:** writes both `/sys/class/leds/lcd-backlight/brightness`
-  and `/sys/class/backlight/lcd-backlight/brightness`; prefers
-  `/sys/class/power_supply/{battery,ac,usb}`; scans `/sys/class/input` for
-  `ACCDET`; launches apps with `/opt/mali/lib` libhybris variables when that
-  directory exists; paints `boot/boot-splash.raw` to `/dev/fb0` until the
-  first QML frame when present; invokes `boot/update-splash-links.sh` on theme
-  changes for initramfs theme matching.
-- **Generic Linux:** falls back to the first `/sys/class/backlight/*` device
-  and scans `/sys/class/power_supply` for Battery/Mains/USB entries; skips
-  Mali/libhybris environment injection; keeps debug/runtime/log files in
-  user-writable XDG runtime locations; starts without `/dev/fb0` or raw boot
-  splash; bundled apps use the same data-dir resolution and run without device
-  hardware (Music library roots include the user's home, Files starts at the
-  user's home, Browser inherits the system GL stack).
+- **Linux compatibility:** standard `/sys/class/backlight/*` and
+  `/sys/class/power_supply/*` discovery with fallbacks for battery charge/energy
+  counters; skips unavailable GPU/device environment injection; keeps
+  debug/runtime/log files in user-writable XDG locations; starts without
+  `/dev/fb0` or raw boot splash. Bundled apps use the same data-dir resolution
+  and run without special hardware (Music library roots include the user's
+  home, Files starts at the user's home, Browser inherits the system GL stack).
 - **App compatibility:** the bundled apps (Music, Files, Settings, Terminal,
-  Notes, Browser) are built/staged into `<data-dir>/apps/` (on device
-  `/opt/vixen-qt/apps/`) and use the same portable data-dir resolution for QML
-  and assets. The `org.vixen.App.<id>` D-Bus/`org.vixen.Shell` contracts are
-  unchanged; see `docs/APPS.md` and `apps/README.md`.
+  Notes, Browser) are built/staged into `<data-dir>/apps/` and use the same
+  portable data-dir resolution for QML and assets. The
+  `org.vixen.App.<id>` D-Bus/`org.vixen.Shell` contracts are described in
+  `docs/APPS.md` and `apps/README.md`.
 - **OS branding:** the shell reads the underlying system's `/etc/os-release`
   (`NAME`/`PRETTY_NAME`) for the Settings About OS line and the boot-splash
   “Powered by …” label; it does not hardcode Vixen over the OS brand.
@@ -457,10 +312,8 @@ on a desktop user session: `$XDG_CONFIG_HOME/Vixen/`).
 - [`docs/APPS.md`](docs/APPS.md) — app launch lifecycle, D-Bus protocols, app
   contracts.
 - [`docs/SESSION.md`](docs/SESSION.md) — startup scripts, supervisor, debug
-  controls, boot splash, hardware paths.
-- [`docs/BUILD.md`](docs/BUILD.md) — cross-build environment and device deploy
-  workflow (for the full Vixen OS image).
-- [`docs/SNAPSHOT.md`](docs/SNAPSHOT.md) — snapshot and flashable ROM workflow.
+  controls and boot splash.
+- [`docs/BUILD.md`](docs/BUILD.md) — build environment and developer notes.
 
 Code is documented in-file for human readers: `src/vixen-paths.h` explains
 path resolution; `src/vixensystem.h` documents the QML backend contract;
