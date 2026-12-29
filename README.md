@@ -125,10 +125,15 @@ Requirements on the build host:
   `pkg-config` and `g++`; Browser runtime packages `python3-gi`,
   `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1`.
 
-Build and stage for the host architecture:
+Build and stage:
 
 ```sh
-./build.sh --arch x86_64
+./build.sh 
+```
+
+Build clean:
+```sh
+./build.sh --clean
 ```
 
 ## Running
