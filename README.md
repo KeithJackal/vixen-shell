@@ -7,6 +7,9 @@ desktop UI, Music, Files, Settings, Terminal, Notes, Browser, themes, icons,
 wallpapers and virtual-keyboard style - as a standalone, fully open-source
 project.
 
+## Reporting bugs, test results etc
+We've got a discord channel set up for this, you can grab the invite [here](https://discord.gg/FuuCAXWj9P).
+
 ### **HUGE DISCLAIMER**
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
