@@ -16,36 +16,28 @@ import "../qml"
 
 Window {
     id: root
-    width: 720
-    height: 1214
+    width: Screen.width
+    height: Screen.height
     visible: true
     color: root.backgroundColor
 
     // Shared aspect-aware viewport: uniform scale, no content stretch.
     // Override "block" to prevent horizontal content spanning near 1:1.
     property string vixenHorizontalSpan: "block"
-    property bool uiReady: false
     VixenViewport {
         id: vp
-        windowWidth: 720
-        windowHeight: 1214
+        windowWidth: root.width
+        windowHeight: root.height
         baseWidth: 720
         baseHeight: 1214
         statusBarHeight: 66
         horizontalSpan: root.vixenHorizontalSpan
-        transitionsEnabled: root.uiReady
     }
     readonly property real uiScale: vp.scale
     readonly property real logicalWidth: vp.logicalWidth
     readonly property real logicalHeight: vp.logicalHeight
-    function syncViewportSize() {
-        if (vp.windowWidth !== root.width)
-            vp.windowWidth = root.width
-        if (vp.windowHeight !== root.height)
-            vp.windowHeight = root.height
-    }
-    onWidthChanged: root.syncViewportSize()
-    onHeightChanged: root.syncViewportSize()
+    readonly property real assetScale: vp.assetScale
+    readonly property real layerScale: vp.layerScale
     readonly property real verticalExtra: Math.max(0, root.logicalHeight - 1214)
 
     property color accentColor: Music.accentColor
@@ -114,8 +106,6 @@ Window {
     // Full-screen player view
     // ------------------------------------------------------------------
     Component.onCompleted: {
-        root.syncViewportSize()
-        Qt.callLater(function() { root.uiReady = true })
     }
 
     // Opaque full-window background (host Wayland alpha buffers can otherwise
@@ -135,6 +125,8 @@ Window {
         height: vp.logicalHeight
         scale: root.uiScale
         transformOrigin: Item.TopLeft
+        antialiasing: true
+        smooth: true
         Item {
             id: playerView
             anchors.fill: parent
@@ -250,11 +242,12 @@ Window {
                                 clip: true
 
                                 Image {
+                                    mipmap: true
                                     id: coverImage
                                     anchors.fill: parent
                                     source: Music.currentArtUrl
-                                    sourceSize.width: 544
-                                    sourceSize.height: 544
+                                    sourceSize.width: Math.max(1, Math.round(544 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(544 * root.assetScale))
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true
@@ -419,12 +412,13 @@ Window {
                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 42
                                 height: 42
                                 source: root.iconUrl(Music.shuffleEnabled ? "shuffle-active-" + Music.accentName + ".svg" : "shuffle.svg")
-                                sourceSize.width: 42
-                                sourceSize.height: 42
+                                sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                 smooth: true
                             }
                             MouseArea {
@@ -448,12 +442,13 @@ Window {
                             Behavior on color { ColorAnimation { duration: 120 } }
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 46
                                 height: 34
                                 source: root.iconUrl("media-previous.svg")
-                                sourceSize.width: 46
-                                sourceSize.height: 34
+                                sourceSize.width: Math.max(1, Math.round(46 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(34 * root.assetScale))
                                 smooth: true
                             }
                             MouseArea {
@@ -477,12 +472,13 @@ Window {
                             Behavior on color { ColorAnimation { duration: 120 } }
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 52
                                 height: 52
                                 source: root.iconUrl(Music.playing ? "pause.svg" : "play.svg")
-                                sourceSize.width: 52
-                                sourceSize.height: 52
+                                sourceSize.width: Math.max(1, Math.round(52 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(52 * root.assetScale))
                                 smooth: true
                             }
                             MouseArea {
@@ -506,12 +502,13 @@ Window {
                             Behavior on color { ColorAnimation { duration: 120 } }
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 46
                                 height: 34
                                 source: root.iconUrl("media-next.svg")
-                                sourceSize.width: 46
-                                sourceSize.height: 34
+                                sourceSize.width: Math.max(1, Math.round(46 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(34 * root.assetScale))
                                 smooth: true
                             }
                             MouseArea {
@@ -537,13 +534,14 @@ Window {
                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 42
                                 height: 42
                                 source: root.iconUrl(Music.loopMode === 2 ? "loop-one-active-" + Music.accentName + ".svg"
                                                                           : (Music.loopMode > 0 ? "loop-active-" + Music.accentName + ".svg" : "loop.svg"))
-                                sourceSize.width: 42
-                                sourceSize.height: 42
+                                sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                 smooth: true
                             }
                             MouseArea {
@@ -744,12 +742,13 @@ Window {
                         border.width: 1
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 36
                             height: 36
                             source: root.iconUrl(Music.shuffleEnabled ? "shuffle-active-" + Music.accentName + ".svg" : "shuffle.svg")
-                            sourceSize.width: 36
-                            sourceSize.height: 36
+                            sourceSize.width: Math.max(1, Math.round(36 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(36 * root.assetScale))
                             smooth: true
                         }
                     }
@@ -845,11 +844,12 @@ Window {
                                 clip: true
 
                                 Image {
+                                    mipmap: true
                                     id: itemArt
                                     anchors.fill: parent
                                     source: modelData.artUrl ? modelData.artUrl : ""
-                                    sourceSize.width: 60
-                                    sourceSize.height: 60
+                                    sourceSize.width: Math.max(1, Math.round(60 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(60 * root.assetScale))
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true

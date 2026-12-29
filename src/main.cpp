@@ -71,6 +71,11 @@ int main(int argc, char *argv[])
         qputenv("QSG_RENDER_LOOP", "basic");
 
     QGuiApplication app(argc, argv);
+
+    // Vector glyph outlines stay anti-aliased/crisp at fractional UI scales.
+
+    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+
     app.setApplicationName(QStringLiteral("vixen-shell"));
     app.setOrganizationName(QStringLiteral("Vixen"));
 

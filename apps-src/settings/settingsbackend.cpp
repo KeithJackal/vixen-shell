@@ -749,7 +749,7 @@ void SettingsBackend::loadAboutInfo()
                             QStringLiteral(" × ") +
                             QString::number(qRound(logical.height() * dpr));
     } else {
-        m_aboutResolution = QStringLiteral("720 × 1280");
+        m_aboutResolution = QStringLiteral("Unknown");
     }
 
     double refreshHz = 0.0;

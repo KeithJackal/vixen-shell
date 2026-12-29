@@ -14,7 +14,7 @@ We've got a discord channel set up for this, you can grab the invite [here](http
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.5.2** (`src/shell-identity.h`).
+Current version: **Vixen 1.5.2** (`src/shell-identity.h`; hotfix release `v1.5.2-hotfix`).
 
 ## Socials and external contact
 
@@ -26,7 +26,13 @@ Interested in my other socials? [Linktree](https://linktr.ee/keithjackal) \
 
 ## Release notes
 
-New in 1.5.2:
+New in 1.5.2-hotfix:
+- **UI scaling hotfix:** `VixenDisplay` now tracks the active screen's live
+  resolution and DPI without hard-coded panel resolutions or a reference DPI,
+  and Settings shows the active display metrics. `VixenViewport` applies
+  scaling immediately; SVG/raster assets, layered effects, and curve text
+  glyphs use quantized supersampling, mipmaps and anti-aliasing so text and
+  icons stay sharp and smooth at fractional UI scales.
 - **Background music playback:** the screen-off suspend loop now defers
   suspend-to-RAM while an ALSA playback stream is active, so Music keeps
   playing with the screen locked/off on battery (normal suspend resumes after
@@ -55,14 +61,15 @@ New in 1.5.2:
   `build/vixen-build.log`; override with `VIXEN_BUILD_LOG`), including
   dependency installs, compile/link output, and install-phase output for
   diagnostics/export.
-- **Dynamic DPI scaling and UI scaling option:** new shared `VixenDisplay`
-  detects display DPI (env/Qt/EDID/Android density props) and scales the
-  720-wide design relative to the 330 DPI YMP-A1 baseline so high-DPI target
-  panels keep test-hardware physical element size; unreported panels keep
-  fitted scaling. Settings → Display → **UI scaling** adds an Automatic DPI
-  scaling toggle and live 75–125% UI scale slider persisted in
-  `Vixen/vixen-settings`. Portrait high-DPI layouts span extra logical width,
-  while landscape/wide displays keep the centred phone column.
+- **Dynamic resolution/DPI scaling and UI scaling option:** the shared
+  `VixenDisplay` tracks the currently active screen's resolution and DPI live
+  (env/Qt/EDID/Android density props; no fixed panel resolution or reference
+  DPI) and `VixenViewport` fits the authored design to the active viewport
+  using that screen's physical/logical density ratio. Settings → Display →
+  **UI scaling** adds an Automatic DPI scaling toggle and live 75–125% UI
+  scale slider persisted in `Vixen/vixen-settings`; portrait high-DPI layouts
+  span extra logical width, while landscape/wide displays keep the centred
+  phone column.
 - **Version/assets:** `VIXEN_SHELL_VERSION` and Settings → About report
   **1.5.2**; all 12 boot-splash PNG/raw variants show `Version 1.5.2`; README
   now keeps only current-version release notes; docs updated.
@@ -195,22 +202,28 @@ bundled apps are found automatically in `<data-dir>/apps/`.
   connectivity helpers. Desktop/other Linux systems resolve assets relative to
   the executable and keep runtime/log/debug files in user-writable locations;
   unavailable hardware or desktop services degrade gracefully.
-- **Dynamic DPI/aspect-aware scaling:** shell UI and every bundled Qt Quick app
-  share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform scale per
-  display, never stretched, with automatic DPI scaling relative to the
-  330 DPI test-hardware baseline (Qt metrics/EDID/Android density props, with
-  `VIXEN_SCREEN_DPI` override) so high-DPI target panels keep the same
-  physical element size. Settings → Display → **UI scaling** configures
-  automatic DPI scaling and a 75–125% scale multiplier live; tall displays
-  expand layouts vertically, wide displays centre the phone-width content
-  column, and near-square/high-DPI portrait displays expand horizontally when
-  the app allows spanning (override per app with
-  `vixenHorizontalSpan: "allow" | "block"`). The compositor sends live Wayland
-  xdg configure sizes so apps rescale when the shell window resizes, with a
-  slight OutCubic transition when scaling changes. The status bar always spans the full viewable width with left/right
-  groups anchored to the edges and a centred clock. Settings → Debug →
-  “Disable GPU acceleration” switches bundled apps to the Qt Quick software
-  renderer on their next launch (runtime marker; useful on host GPUs).
+- **Dynamic resolution/DPI/aspect-aware scaling:** shell UI and every bundled
+  Qt Quick app share `qml/VixenViewport.qml` + `VixenDisplay` — one uniform
+  scale per active display, never stretched. `VixenDisplay` tracks the active
+  screen's current resolution, physical DPI and Qt logical DPI (Qt
+  metrics/EDID/Android density props, with `VIXEN_SCREEN_DPI` override), and
+  `VixenViewport` combines the fitted design scale with that screen's
+  physical/logical density ratio without hard-coded panel resolutions or
+  reference DPI. Settings → Display → **UI scaling** configures automatic DPI
+  scaling and a 75–125% scale multiplier live; tall displays expand layouts
+  vertically, wide displays centre the phone-width content column, and
+  near-square/high-DPI portrait displays expand horizontally when the app
+  allows spanning (override per app with
+  `vixenHorizontalSpan: "allow" | "block"`). Scaling/layout updates are
+  applied directly (no animated intermediate transforms), while SVG/raster
+  assets and layered effects use quantized supersampling, mipmapped/AA
+  filtering and vector curve glyphs so text and icons remain crisp and
+  anti-aliased at fractional scales. The compositor sends live Wayland xdg
+  configure sizes so apps rescale when the shell window resizes. The status
+  bar always spans the full viewable width with left/right groups anchored to
+  the edges and a centred clock. Settings → Debug → “Disable GPU acceleration” switches
+  bundled apps to the Qt Quick software renderer on their next launch (runtime
+  marker; useful on host GPUs).
 - Bundled apps are built together with the shell and staged into
   `<data-dir>/apps/`: Music (GStreamer + TagLib), Files, Settings, Terminal,
   Notes (Qt 6 Quick + Wayland), and Browser (Python/GTK3/WebKit2GTK wrapper

@@ -17,36 +17,28 @@ import "../qml"
 
 Window {
     id: root
-    width: 720
-    height: 1214
+    width: Screen.width
+    height: Screen.height
     visible: true
     color: root.backgroundColor
 
     // Shared aspect-aware viewport: uniform scale, no content stretch.
     // Override "block" to prevent horizontal content spanning near 1:1.
     property string vixenHorizontalSpan: "allow"
-    property bool uiReady: false
     VixenViewport {
         id: vp
-        windowWidth: 720
-        windowHeight: 1214
+        windowWidth: root.width
+        windowHeight: root.height
         baseWidth: 720
         baseHeight: 1214
         statusBarHeight: 66
         horizontalSpan: root.vixenHorizontalSpan
-        transitionsEnabled: root.uiReady
     }
     readonly property real uiScale: vp.scale
     readonly property real logicalWidth: vp.logicalWidth
     readonly property real logicalHeight: vp.logicalHeight
-    function syncViewportSize() {
-        if (vp.windowWidth !== root.width)
-            vp.windowWidth = root.width
-        if (vp.windowHeight !== root.height)
-            vp.windowHeight = root.height
-    }
-    onWidthChanged: root.syncViewportSize()
-    onHeightChanged: root.syncViewportSize()
+    readonly property real assetScale: vp.assetScale
+    readonly property real layerScale: vp.layerScale
 
     // Reserved bottom space for the compositor's Qt Virtual Keyboard (~461 px
     // tall) plus a small visual gap above it.
@@ -144,8 +136,6 @@ Window {
     // Hidden key sink. Always focused so the Virtual Keyboard stays visible;
     // diffs in its text are forwarded live to the PTY (characters/backspace).
     Component.onCompleted: {
-        root.syncViewportSize()
-        Qt.callLater(function() { root.uiReady = true })
     }
 
     // Opaque full-window background (host Wayland alpha buffers can otherwise
@@ -165,6 +155,8 @@ Window {
         height: vp.logicalHeight
         scale: root.uiScale
         transformOrigin: Item.TopLeft
+        antialiasing: true
+        smooth: true
         Item {
             id: keySink
             width: 1

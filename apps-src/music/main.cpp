@@ -8,6 +8,7 @@
  * stays alive. closeEvent/quit path is controlled by Backend requestExit().
  */
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -22,6 +23,9 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    // Vector glyph outlines stay anti-aliased/crisp at fractional UI scales.
+    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+
     app.setQuitOnLastWindowClosed(false);
     app.setApplicationName(QStringLiteral("vixen-music"));
     app.setOrganizationName(QStringLiteral("Vixen"));

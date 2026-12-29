@@ -43,8 +43,10 @@ WaylandCompositor {
 
         window: Window {
             id: root
-            width: 720
-            height: 1280
+            // Follow the active screen's current resolution instead of a
+            // fixed startup size; host/test overrides still resize the window.
+            width: Screen.width
+            height: Screen.height
             // Keep the native framebuffer splash visible while the large QML
             // scene graph is still being created; show the window only after
             // the splash overlay is ready so there is no black gap.
@@ -175,24 +177,24 @@ WaylandCompositor {
             property color textMutedColor: VixenSystem.textMutedColor
             property color textFaintColor: VixenSystem.textFaintColor
             property color knobColor: VixenSystem.knobColor
-            // Dynamic aspect-aware scaling (shared VixenViewport). The shell
-            // design space is 720x1280; apps use 720x1214 below the status bar.
-            // Override "block" to keep a centred 720-wide column near 1:1.
+            // Dynamic aspect/density-aware scaling (shared VixenViewport).
+            // The authored design space is 720x1280; apps use 720x1214 below
+            // the status bar. Override "block" to keep a centred column near 1:1.
             property string vixenHorizontalSpan: "allow"
-            property bool uiReady: false
-            VixenViewport {
+                    VixenViewport {
                 id: vp
-                windowWidth: 720
-                windowHeight: 1280
+                windowWidth: root.width
+                windowHeight: root.height
                 baseWidth: 720
                 baseHeight: 1280
                 statusBarHeight: 0
                 horizontalSpan: root.vixenHorizontalSpan
-                transitionsEnabled: root.uiReady
-            }
+                    }
             readonly property real uiScale: vp.scale
             readonly property real logicalWidth: vp.logicalWidth
             readonly property real logicalHeight: vp.logicalHeight
+            readonly property real assetScale: vp.assetScale
+            readonly property real layerScale: vp.layerScale
             readonly property real contentWidth: vp.contentWidth
             readonly property real contentX: vp.contentX
             readonly property real displayAspect: vp.aspectRatio
@@ -345,11 +347,9 @@ WaylandCompositor {
 
             Component.onCompleted: {
                 root.rebuildAppCatalog()
-                root.syncViewportSize()
                 root.prepareBootSequence()
                 root.visible = true
                 Qt.callLater(root.startBootSequence)
-                Qt.callLater(function() { root.uiReady = true })
             }
 
             onFrameSwapped: {
@@ -1026,21 +1026,8 @@ WaylandCompositor {
                     root.configureToplevel(root.surfaceToplevels[i])
             }
 
-            function syncViewportSize() {
-                if (vp.windowWidth !== root.width)
-                    vp.windowWidth = root.width
-                if (vp.windowHeight !== root.height)
-                    vp.windowHeight = root.height
-            }
-
-            onWidthChanged: {
-                root.syncViewportSize()
-                root.reconfigureSurfaces()
-            }
-            onHeightChanged: {
-                root.syncViewportSize()
-                root.reconfigureSurfaces()
-            }
+            onWidthChanged: root.reconfigureSurfaces()
+            onHeightChanged: root.reconfigureSurfaces()
 
             Timer {
                 id: clockTimer
@@ -1511,6 +1498,9 @@ WaylandCompositor {
                     anchors.fill: parent
                     clip: true
                     layer.enabled: true
+                    layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                    layer.smooth: true
+                    layer.mipmap: true
                     layer.effect: MultiEffect {
                         maskEnabled: ticker.overflow
                         maskSource: tMask
@@ -1588,6 +1578,9 @@ WaylandCompositor {
                     anchors.fill: parent
                     visible: false
                     layer.enabled: true
+                    layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                    layer.smooth: true
+                    layer.mipmap: true
                     Rectangle {
                         anchors.fill: parent
                         gradient: Gradient {
@@ -1625,12 +1618,17 @@ WaylandCompositor {
                 id: backStage
                 z: 0
                 layer.enabled: root.qsLayerActive || root.lockLayerActive
+                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                layer.smooth: true
+                layer.mipmap: true
                 x: root.contentX * root.uiScale
                 y: 0
                 width: root.contentWidth
                 height: root.logicalHeight
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
+                antialiasing: true
+                smooth: true
                 opacity: shellRoot.opacity
                 enabled: !root.splashActive
 
@@ -1645,10 +1643,11 @@ WaylandCompositor {
                              || root.lockAnimating)
 
                 Image {
+                    mipmap: true
                     anchors.fill: parent
                     source: root.wallpaperSource
-                    sourceSize.width: root.logicalWidth
-                    sourceSize.height: root.logicalHeight
+                    sourceSize.width: Math.max(1, Math.round(root.contentWidth * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(root.logicalHeight * root.assetScale))
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: true
@@ -1950,6 +1949,7 @@ WaylandCompositor {
                                 }
 
                                 Image {
+                                    mipmap: true
                                     id: appIcon
                                     anchors.left: parent.left
                                     anchors.leftMargin: 4
@@ -1957,11 +1957,14 @@ WaylandCompositor {
                                     width: 42
                                     height: 42
                                     source: iconSource
-                                    sourceSize.width: 42
-                                    sourceSize.height: 42
+                                    sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                     layer.enabled: root.homeIconShadow
+                                    layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                    layer.smooth: true
+                                    layer.mipmap: true
                                     layer.effect: MultiEffect {
                                         shadowEnabled: true
                                         shadowColor: root.accentColor
@@ -2023,6 +2026,9 @@ WaylandCompositor {
                                         visible: !root.homeOrganizing
                                         font.pixelSize: 34
                                         layer.enabled: root.homeIconShadow
+                                        layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                        layer.smooth: true
+                                        layer.mipmap: true
                                         layer.effect: MultiEffect {
                                             shadowEnabled: true
                                             shadowColor: root.accentColor
@@ -2048,13 +2054,14 @@ WaylandCompositor {
                                             height: 92
 
                                             Image {
+                                                mipmap: true
                                                 id: unpinIcon
                                                 anchors.centerIn: parent
                                                 width: 28
                                                 height: 38
                                                 source: root.dataDirUrl + "/icons/pin-" + root.accentName + ".svg"
-                                                sourceSize.width: 28
-                                                sourceSize.height: 38
+                                                sourceSize.width: Math.max(1, Math.round(28 * root.assetScale))
+                                                sourceSize.height: Math.max(1, Math.round(38 * root.assetScale))
                                                 fillMode: Image.PreserveAspectFit
                                                 smooth: true
                                                 opacity: unpinMouse.pressed ? 0.45 : 0.95
@@ -2085,12 +2092,13 @@ WaylandCompositor {
                                             height: 92
 
                                             Image {
+                                                mipmap: true
                                                 anchors.centerIn: parent
                                                 width: 26
                                                 height: 39
                                                 source: root.dataDirUrl + "/icons/drag-handle-" + root.accentName + ".svg"
-                                                sourceSize.width: 26
-                                                sourceSize.height: 39
+                                                sourceSize.width: Math.max(1, Math.round(26 * root.assetScale))
+                                                sourceSize.height: Math.max(1, Math.round(39 * root.assetScale))
                                                 fillMode: Image.PreserveAspectFit
                                                 smooth: true
                                                 opacity: appRow.dragActive || appRow.dragArmed ? 1.0 : 0.85
@@ -2238,6 +2246,9 @@ WaylandCompositor {
                                 color: root.homeTextMutedColor
                                 font.pixelSize: 21
                                 layer.enabled: root.homeIconShadow
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -2255,6 +2266,9 @@ WaylandCompositor {
                                 opacity: 0.5
                                 font.pixelSize: 30
                                 layer.enabled: root.homeIconShadow
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -2466,6 +2480,7 @@ WaylandCompositor {
                             }
 
                             Image {
+                                mipmap: true
                                 id: allAppsIcon
                                 anchors.left: parent.left
                                 anchors.leftMargin: 4
@@ -2473,8 +2488,8 @@ WaylandCompositor {
                                 width: 42
                                 height: 42
                                 source: iconSource
-                                sourceSize.width: 42
-                                sourceSize.height: 42
+                                sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -2505,13 +2520,14 @@ WaylandCompositor {
                                 spacing: 14
 
                                 Image {
+                                    mipmap: true
                                     id: allAppsPinIcon
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 26
                                     height: 36
                                     source: root.dataDirUrl + "/icons/pin-" + root.accentName + ".svg"
-                                    sourceSize.width: 26
-                                    sourceSize.height: 36
+                                    sourceSize.width: Math.max(1, Math.round(26 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(36 * root.assetScale))
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                     visible: root.isPinned(allAppsRow.rowAppId)
@@ -2664,12 +2680,13 @@ WaylandCompositor {
                     opacity: Math.min(1.0, root.backInternalDragX / 104)
 
                     Image {
+                        mipmap: true
                         anchors.centerIn: parent
                         width: 34
                         height: 58
                         source: root.dataDirUrl + "/icons/back-chevron-" + root.accentName + ".svg"
-                        sourceSize.width: 34
-                        sourceSize.height: 58
+                        sourceSize.width: Math.max(1, Math.round(34 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(58 * root.assetScale))
                         smooth: true
                     }
                 }
@@ -2700,6 +2717,7 @@ WaylandCompositor {
                 ]
 
                 Image {
+                    mipmap: true
                     anchors.centerIn: parent
                     width: 120
                     height: 120
@@ -2721,8 +2739,8 @@ WaylandCompositor {
                                         : root.activeApp.toLowerCase()
                         return root.appIconSource("app-" + appIconId)
                     }
-                    sourceSize.width: 120
-                    sourceSize.height: 120
+                    sourceSize.width: Math.max(1, Math.round(120 * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(120 * root.assetScale))
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -2898,6 +2916,8 @@ WaylandCompositor {
                 height: root.logicalHeight
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
+                antialiasing: true
+                smooth: true
                 opacity: shellRoot.opacity
                 enabled: !root.splashActive
                 visible: !root.quickSettingsOpen && !root.powerMenuOpen
@@ -2947,15 +2967,19 @@ WaylandCompositor {
                             height: 30
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 39
                                 height: 30
                                 source: root.statusIcon("volume-mute.svg")
-                                sourceSize.width: 39
-                                sourceSize.height: 30
+                                sourceSize.width: Math.max(1, Math.round(39 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -2969,15 +2993,19 @@ WaylandCompositor {
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 39
                                 height: 30
                                 source: root.statusIcon("volume-low.svg")
-                                sourceSize.width: 39
-                                sourceSize.height: 30
+                                sourceSize.width: Math.max(1, Math.round(39 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -2991,15 +3019,19 @@ WaylandCompositor {
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 39
                                 height: 30
                                 source: root.statusIcon("volume-medium.svg")
-                                sourceSize.width: 39
-                                sourceSize.height: 30
+                                sourceSize.width: Math.max(1, Math.round(39 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -3013,15 +3045,19 @@ WaylandCompositor {
                                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 width: 39
                                 height: 30
                                 source: root.statusIcon("speaker.svg")
-                                sourceSize.width: 39
-                                sourceSize.height: 30
+                                sourceSize.width: Math.max(1, Math.round(39 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -3073,15 +3109,19 @@ WaylandCompositor {
                         height: 30
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 38
                             height: 30
                             source: root.statusIcon("wifi-on.svg")
-                            sourceSize.width: 38
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(38 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -3094,15 +3134,19 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 38
                             height: 30
                             source: root.statusIcon("wifi-off.svg")
-                            sourceSize.width: 38
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(38 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -3121,15 +3165,19 @@ WaylandCompositor {
                         height: 30
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 20
                             height: 30
                             source: root.statusIcon("bluetooth-on.svg")
-                            sourceSize.width: 20
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(20 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -3142,15 +3190,19 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 20
                             height: 30
                             source: root.statusIcon("bluetooth-off.svg")
-                            sourceSize.width: 20
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(20 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -3222,17 +3274,21 @@ WaylandCompositor {
                         }
 
                         Image {
+                            mipmap: true
                             id: statusChargingIcon
                             x: 56 + 7 + 14 * (1 - batteryIcon.chargeReveal)
                             anchors.verticalCenter: parent.verticalCenter
                             width: 14
                             height: 25
                             source: root.statusIcon("bolt.svg")
-                            sourceSize.width: 14
-                            sourceSize.height: 25
+                            sourceSize.width: Math.max(1, Math.round(14 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(25 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow && !root.statusOnAppSurface
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -3349,6 +3405,8 @@ WaylandCompositor {
                 height: root.logicalHeight
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
+                antialiasing: true
+                smooth: true
                 opacity: shellRoot.opacity
                 enabled: !root.splashActive
 
@@ -3875,6 +3933,9 @@ WaylandCompositor {
                     radius: 4
                     color: root.surfaceColor
                     layer.enabled: root.qsLayerActive
+                    layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                    layer.smooth: true
+                    layer.mipmap: true
                     transform: Scale {
                         origin.x: qsPanel.width / 2
                         origin.y: 0
@@ -3996,6 +4057,7 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 90 } }
 
                             Image {
+                                mipmap: true
                                 width: 60
                                 height: 46
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -4003,8 +4065,8 @@ WaylandCompositor {
                                 anchors.topMargin: 20
                                 source: root.themedIcon("wifi-" +
                                                 (VixenSystem.wifiEnabled ? "on" : "off") + ".svg")
-                                sourceSize.width: 60
-                                sourceSize.height: 46
+                                sourceSize.width: Math.max(1, Math.round(60 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(46 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -4031,6 +4093,7 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 90 } }
 
                             Image {
+                                mipmap: true
                                 width: 36
                                 height: 46
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -4038,8 +4101,8 @@ WaylandCompositor {
                                 anchors.topMargin: 20
                                 source: root.themedIcon("bluetooth-" +
                                                 (VixenSystem.bluetoothEnabled ? "on" : "off") + ".svg")
-                                sourceSize.width: 36
-                                sourceSize.height: 46
+                                sourceSize.width: Math.max(1, Math.round(36 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(46 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -4067,6 +4130,7 @@ WaylandCompositor {
                             readonly property int vol: VixenSystem.volumePercent
 
                             Image {
+                                mipmap: true
                                 width: 60
                                 height: 46
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -4082,8 +4146,8 @@ WaylandCompositor {
                                         return root.themedIcon("volume-medium.svg")
                                     return root.themedIcon("speaker.svg")
                                 }
-                                sourceSize.width: 60
-                                sourceSize.height: 46
+                                sourceSize.width: Math.max(1, Math.round(60 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(46 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -4110,6 +4174,7 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 90 } }
 
                             Image {
+                                mipmap: true
                                 width: 60
                                 height: 46
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -4117,8 +4182,8 @@ WaylandCompositor {
                                 anchors.topMargin: 20
                                 source: root.themedIcon("usb-" +
                                                 (VixenSystem.usbDataEnabled ? "on" : "off") + ".svg")
-                                sourceSize.width: 60
-                                sourceSize.height: 46
+                                sourceSize.width: Math.max(1, Math.round(60 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(46 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -4189,12 +4254,13 @@ WaylandCompositor {
                         }
 
                         Image {
+                            mipmap: true
                             width: 18
                             height: 32
                             anchors.centerIn: qsBatteryBody
                             source: root.themedIcon("bolt.svg")
-                            sourceSize.width: 18
-                            sourceSize.height: 32
+                            sourceSize.width: Math.max(1, Math.round(18 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(32 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             opacity: qsBattery.chargeReveal
@@ -4272,12 +4338,13 @@ WaylandCompositor {
                             height: 48
 
                             Image {
+                                mipmap: true
                                 width: 32
                                 height: 32
                                 anchors.centerIn: parent
                                 source: root.themedIcon("brightness.svg")
-                                sourceSize.width: 32
-                                sourceSize.height: 32
+                                sourceSize.width: Math.max(1, Math.round(32 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(32 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
@@ -4460,12 +4527,13 @@ WaylandCompositor {
                         Behavior on opacity { NumberAnimation { duration: 90 } }
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 34
                             height: 34
                             source: root.dataDirUrl + "/icons/apps/app-settings-" + root.accentName + ".svg"
-                            sourceSize.width: 34
-                            sourceSize.height: 34
+                            sourceSize.width: Math.max(1, Math.round(34 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(34 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             opacity: 0.9
@@ -4487,14 +4555,18 @@ WaylandCompositor {
                 visible: root.locked && (VixenSystem.screenOn || lockSleepHideTimer.running)
                 color: root.backgroundColor
                 layer.enabled: root.lockLayerActive
+                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                layer.smooth: true
+                layer.mipmap: true
                 transform: Translate { y: -root.lockDragY }
 
                 Image {
+                    mipmap: true
                     anchors.fill: parent
                     visible: root.wallpaperSource !== ""
                     source: root.wallpaperSource
-                    sourceSize.width: root.logicalWidth
-                    sourceSize.height: root.logicalHeight
+                    sourceSize.width: Math.max(1, Math.round(root.contentWidth * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(root.logicalHeight * root.assetScale))
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: true
@@ -4556,15 +4628,19 @@ WaylandCompositor {
                         height: 30
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 38
                             height: 30
                             source: root.homeThemedIcon("wifi-on.svg")
-                            sourceSize.width: 38
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(38 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -4577,15 +4653,19 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 38
                             height: 30
                             source: root.homeThemedIcon("wifi-off.svg")
-                            sourceSize.width: 38
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(38 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -4604,15 +4684,19 @@ WaylandCompositor {
                         height: 30
 
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 20
                             height: 30
                             source: root.homeThemedIcon("bluetooth-on.svg")
-                            sourceSize.width: 20
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(20 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -4625,15 +4709,19 @@ WaylandCompositor {
                             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
                         Image {
+                            mipmap: true
                             anchors.centerIn: parent
                             width: 20
                             height: 30
                             source: root.homeThemedIcon("bluetooth-off.svg")
-                            sourceSize.width: 20
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(20 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -4692,17 +4780,21 @@ WaylandCompositor {
                         }
 
                         Image {
+                            mipmap: true
                             id: lockChargingBolt
                             x: 63
                             anchors.verticalCenter: parent.verticalCenter
                             width: 14
                             height: 25
                             source: root.homeThemedIcon("bolt.svg")
-                            sourceSize.width: 14
-                            sourceSize.height: 25
+                            sourceSize.width: Math.max(1, Math.round(14 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(25 * root.assetScale))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             layer.enabled: root.homeIconShadow
+                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                            layer.smooth: true
+                            layer.mipmap: true
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: root.accentColor
@@ -4733,6 +4825,7 @@ WaylandCompositor {
                     height: 92
 
                     Image {
+                        mipmap: true
                         id: lockMusicIcon
                         anchors.left: parent.left
                         anchors.leftMargin: 4
@@ -4740,11 +4833,14 @@ WaylandCompositor {
                         width: 42
                         height: 42
                         source: root.dataDirUrl + "/icons/apps/app-music-" + root.accentName + ".svg"
-                        sourceSize.width: 42
-                        sourceSize.height: 42
+                        sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         layer.enabled: root.homeIconShadow
+                        layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                        layer.smooth: true
+                        layer.mipmap: true
                         layer.effect: MultiEffect {
                             shadowEnabled: true
                             shadowColor: root.accentColor
@@ -4793,13 +4889,17 @@ WaylandCompositor {
                             height: 58
                             transform: Translate { y: root.lockChevronOffset }
                             Image {
+                                mipmap: true
                                 anchors.fill: parent
                                 source: root.dataDirUrl + "/icons/back-chevron-" + root.accentName + ".svg"
-                                sourceSize.width: 34
-                                sourceSize.height: 58
+                                sourceSize.width: Math.max(1, Math.round(34 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(58 * root.assetScale))
                                 rotation: 90
                                 smooth: true
                                 layer.enabled: root.homeIconShadow
+                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * root.layerScale)), Math.max(1, Math.round(height * root.layerScale)))
+                                layer.smooth: true
+                                layer.mipmap: true
                                 layer.effect: MultiEffect {
                                     shadowEnabled: true
                                     shadowColor: root.accentColor
@@ -5058,6 +5158,7 @@ WaylandCompositor {
                 anchors.verticalCenterOffset: 90
 
                 Image {
+                    mipmap: true
                     x: 24
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48
@@ -5067,8 +5168,8 @@ WaylandCompositor {
                             : (root.mediaOsdAction === "next"
                                ? root.themedIcon("media-next.svg")
                                : root.themedIcon("media-playpause.svg"))
-                    sourceSize.width: 48
-                    sourceSize.height: 36
+                    sourceSize.width: Math.max(1, Math.round(48 * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(36 * root.assetScale))
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -5101,6 +5202,7 @@ WaylandCompositor {
                 anchors.verticalCenterOffset: 90
 
                 Image {
+                    mipmap: true
                     x: 24
                     anchors.verticalCenter: parent.verticalCenter
                     width: 46
@@ -5115,8 +5217,8 @@ WaylandCompositor {
                             return root.themedIcon("volume-medium.svg")
                         return root.themedIcon("speaker.svg")
                     }
-                    sourceSize.width: 46
-                    sourceSize.height: 36
+                    sourceSize.width: Math.max(1, Math.round(46 * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(36 * root.assetScale))
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -5208,6 +5310,8 @@ WaylandCompositor {
                 height: root.logicalHeight
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
+                antialiasing: true
+                smooth: true
 
             // Boot splash overlay (shown unless persistent boot logs are enabled).
             // Pre-rendered per theme/accent so the early raw splash and QML
@@ -5221,12 +5325,13 @@ WaylandCompositor {
                 color: root.isLight ? "#ffffff" : "#000000"
 
                 Image {
+                    mipmap: true
                     anchors.fill: parent
                     source: root.dataDirUrl + "/boot/splash-" +
                             (root.isLight ? "light" : "dark") + "-" +
                             root.accentName + ".png"
-                    sourceSize.width: root.logicalWidth
-                    sourceSize.height: root.logicalHeight
+                    sourceSize.width: Math.max(1, Math.round(root.contentWidth * root.assetScale))
+                    sourceSize.height: Math.max(1, Math.round(root.logicalHeight * root.assetScale))
                     fillMode: Image.PreserveAspectFit
                     asynchronous: false
                     cache: true

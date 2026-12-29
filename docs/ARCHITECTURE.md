@@ -174,22 +174,27 @@ module.
   `/proc`/sysfs only; no kernel or bootloader changes.
 ### Dynamic scaling / aspect policies
 
-All shell UI and bundled apps use `qml/VixenViewport.qml` with a 720-wide
-design space (shell base 720x1280; app viewport 720x1214 below the 66 px
-status bar). Scaling is always a single uniform factor
-hybrid: `fitScale = min(width/baseWidth, height/baseHeight)` keeps the authored
-design fitting, while automatic DPI scaling (detected screen DPI relative to
-the 330 DPI YMP-A1 test-hardware baseline, capped at `fitScale`) retains the
-same physical element size on high-DPI target panels. `VixenDisplay` (shared
-context property in shell/apps) detects DPI from `VIXEN_SCREEN_DPI`, Qt screen
-metrics (>=200 DPI), EDID, or Android `ro.sf.lcd_density`, and persists
-`autoDpiScaling` + `uiScalePercent` (75–125) in `Vixen/vixen-settings`;
-Settings → Display → **UI scaling** edits them live. Content is never
-stretched.
+All shell UI and bundled apps use `qml/VixenViewport.qml` with an authored
+720-wide layout design space (shell base 720x1280; app viewport 720x1214 below
+the 66 px status bar). These are layout coordinates, not a fixed target display
+resolution. Scaling is always a single uniform factor fitted to the current
+active window/viewport: `fitScale = min(width/baseWidth, height/baseHeight)`.
+`VixenDisplay` (shared context property in shell/apps) tracks the currently
+active screen's live pixel resolution, physical DPI, Qt logical DPI and device
+pixel ratio; DPI detection uses `VIXEN_SCREEN_DPI`, active-screen Qt metrics,
+EDID (preferring the active connector), or Android `ro.sf.lcd_density`, with
+no hard-coded panel resolution or reference DPI. Automatic DPI scaling compares
+that screen's reported physical DPI with its own Qt logical DPI and caps the
+ratio at `fitScale` (when unreported/equal, the fitted scale is used).
+`VixenDisplay` persists `autoDpiScaling` + `uiScalePercent` (75–125) in
+`Vixen/vixen-settings`; Settings → Display → **UI scaling** edits them live
+and shows the active resolution/DPI. Content is never stretched.
 
-- High-DPI portrait panels: `scale = min(fitScale, detectedDpi / 330) *
-  userScale`; logical width/height grow so elements keep the baseline physical
-  size and portrait shell/app layouts can span the extra logical width.
+- High-DPI/density-scaled panels: `scale = min(fitScale, physicalDpi /
+  logicalDpi) * userScale` (only when the active screen reports a distinct
+  physical/logical density); logical width/height grow so elements keep a
+  consistent physical density and portrait shell/app layouts can span the
+  extra logical width.
 - Narrow/tall displays (e.g. 9:21): width scale wins, logical height grows and
   lists/viewports expand vertically (home spacing, Music player spacing,
   Settings/Files/Terminal lists, etc.).
@@ -215,9 +220,16 @@ stretched.
 - Browser (GTK/WebKit) mirrors the same scale/aspect/span logic in
   `apps-src/browser/vixen-browser.py` (scaled CSS toolbar and zoom, centred
   content column, full-window background).
-- Scaling/layout changes animate over 170 ms OutCubic (`VixenViewport`
-  Behaviors; disabled during initial bring-up); opaque full-window backdrop
-  rectangles keep shell/app backgrounds solid on desktop compositors.
+- Scaling/layout changes apply immediately without animated intermediate
+  transforms (avoiding continuous layout/resampling churn). `VixenViewport`
+  exposes a quantized `assetScale`/`layerScale`: image `sourceSize` values and
+  `layer.textureSize` for layered effects are supersampled in 25% steps at the
+  active scale so SVG/raster icons and textured effects stay crisp without
+  reloading on every intermediate fractional scale. Images enable mipmapping
+  and scaled canvases enable inherited antialiasing; shell/app entry points
+  select Qt curve glyph rendering so text outlines stay smooth at fractional
+  scales. Opaque full-window backdrop rectangles keep shell/app backgrounds
+  solid on desktop compositors.
 - Settings → About detects host CPU/GPU/display dynamically: CPU from
   `/proc/cpuinfo` (`model name`/`Hardware`/`Processor`) when no device-tree
   model exists; refresh from `QScreen::refreshRate()` with `xrandr`/`wlr-randr`
@@ -230,7 +242,8 @@ stretched.
   browser wrapper disables WebKit compositing/GPU paths; the toggle also works
   on host builds without `vixen-debugctl`.
 
-Host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
+The shell window follows the active screen's current resolution by default;
+host/test window geometry can be overridden with `VIXEN_WINDOW_SIZE=WxH`,
 `VIXEN_WINDOW_WIDTH`, `VIXEN_WINDOW_HEIGHT` and `VIXEN_FULLSCREEN=1`.
 
 ## 3. Shell QML structure (`shell.qml`)
@@ -241,7 +254,8 @@ bumped with each shell iteration) and are surfaced in Settings → About. The
 old Home version/build text was removed.
 
 `WaylandCompositor { socketName: "wayland-vixen" }` contains one `WaylandOutput`
-whose `Window` (id `root`, 720x1280) holds everything. Z-order:
+whose `Window` (id `root`, sized to the active screen by default with a
+720x1280 authored design space) holds everything. Z-order:
 
 | z | Element |
 | --- | --- |

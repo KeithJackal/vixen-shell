@@ -15,36 +15,28 @@ import "../qml"
 
 Window {
     id: root
-    width: 720
-    height: 1214
+    width: Screen.width
+    height: Screen.height
     visible: true
     color: root.backgroundColor
 
     // Shared aspect-aware viewport: uniform scale, no content stretch.
     // Override "block" to prevent horizontal content spanning near 1:1.
     property string vixenHorizontalSpan: "block"
-    property bool uiReady: false
     VixenViewport {
         id: vp
-        windowWidth: 720
-        windowHeight: 1214
+        windowWidth: root.width
+        windowHeight: root.height
         baseWidth: 720
         baseHeight: 1214
         statusBarHeight: 66
         horizontalSpan: root.vixenHorizontalSpan
-        transitionsEnabled: root.uiReady
     }
     readonly property real uiScale: vp.scale
     readonly property real logicalWidth: vp.logicalWidth
     readonly property real logicalHeight: vp.logicalHeight
-    function syncViewportSize() {
-        if (vp.windowWidth !== root.width)
-            vp.windowWidth = root.width
-        if (vp.windowHeight !== root.height)
-            vp.windowHeight = root.height
-    }
-    onWidthChanged: root.syncViewportSize()
-    onHeightChanged: root.syncViewportSize()
+    readonly property real assetScale: vp.assetScale
+    readonly property real layerScale: vp.layerScale
 
     property color accentColor: Settings.accentColor
     readonly property bool isLight: Settings.isLight
@@ -312,7 +304,7 @@ Window {
         }
     }
 
-    Component.onCompleted: { root.syncViewportSize(); Qt.callLater(function() { root.uiReady = true }); root.rebuildWallpaperTiles() }
+    Component.onCompleted: { root.rebuildWallpaperTiles() }
 
     component ToggleSwitch: Item {
         id: sw
@@ -482,6 +474,8 @@ Window {
         height: vp.logicalHeight
         scale: root.uiScale
         transformOrigin: Item.TopLeft
+        antialiasing: true
+        smooth: true
         // Header
         Item {
             id: header
@@ -598,6 +592,7 @@ Window {
                             height: 84
 
                             Image {
+                                mipmap: true
                                 anchors.left: parent.left
                                 anchors.leftMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter
@@ -605,8 +600,8 @@ Window {
                                 height: 42
                                 source: root.themedIcon("wifi-" +
                                                 (Settings.wifiEnabled ? "on" : "off") + ".svg")
-                                sourceSize.width: 54
-                                sourceSize.height: 42
+                                sourceSize.width: Math.max(1, Math.round(54 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 opacity: Settings.wifiAvailable ? 1.0 : 0.55
@@ -815,6 +810,7 @@ Window {
                             height: 84
 
                             Image {
+                                mipmap: true
                                 anchors.left: parent.left
                                 anchors.leftMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter
@@ -822,8 +818,8 @@ Window {
                                 height: 42
                                 source: root.themedIcon("bluetooth-" +
                                                 (Settings.bluetoothEnabled ? "on" : "off") + ".svg")
-                                sourceSize.width: 32
-                                sourceSize.height: 42
+                                sourceSize.width: Math.max(1, Math.round(32 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 opacity: Settings.bluetoothAvailable ? 1.0 : 0.55
@@ -938,13 +934,14 @@ Window {
                                             anchors.rightMargin: 12
 
                                             Image {
+                                                mipmap: true
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 28
                                                 height: 38
                                                 source: root.themedIcon("bluetooth-on.svg")
-                                                sourceSize.width: 28
-                                                sourceSize.height: 38
+                                                sourceSize.width: Math.max(1, Math.round(28 * root.assetScale))
+                                                sourceSize.height: Math.max(1, Math.round(38 * root.assetScale))
                                                 fillMode: Image.PreserveAspectFit
                                                 smooth: true
                                             }
@@ -1087,12 +1084,13 @@ Window {
                                 width: 40
                                 height: 64
                                 Image {
+                                    mipmap: true
                                     anchors.centerIn: parent
                                     width: 40
                                     height: 40
                                     source: root.themedIcon("brightness.svg")
-                                    sourceSize.width: 40
-                                    sourceSize.height: 40
+                                    sourceSize.width: Math.max(1, Math.round(40 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(40 * root.assetScale))
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                 }
@@ -1209,8 +1207,8 @@ Window {
                             }
                         }
 
-                        // UI scaling: automatic DPI detection (330 DPI baseline)
-                        // with a user multiplier for accessibility/target panels.
+                        // UI scaling: automatic active-display resolution/DPI
+                        // scaling with a user multiplier for accessibility/panels.
                         Item {
                             width: parent.width
                             height: 88
@@ -1231,9 +1229,15 @@ Window {
                                 }
                                 Text {
                                     width: parent.width
-                                    text: VixenDisplay.screenDpi >= 200
-                                          ? "Display " + Math.round(VixenDisplay.screenDpi) + " DPI · elements keep test-hardware size"
-                                          : "Display DPI not reported · using fitted 720×1280 scaling"
+                                    text: {
+                                        var w = VixenDisplay.screenWidth
+                                        var h = VixenDisplay.screenHeight
+                                        var res = (w > 0 && h > 0) ? (w + " × " + h) : "Resolution unavailable"
+                                        var dpi = VixenDisplay.screenDpi > 0
+                                                ? Math.round(VixenDisplay.screenDpi) + " DPI"
+                                                : "DPI not reported"
+                                        return "Active display " + res + " · " + dpi
+                                    }
                                     color: root.textMutedColor
                                     font.pixelSize: 17
                                     wrapMode: Text.Wrap
@@ -1327,7 +1331,7 @@ Window {
 
                         Text {
                             width: parent.width
-                            text: "Static 720×1280 fit when automatic DPI scaling is off; the scale multiplier applies in both modes (75–125%)."
+                            text: "Automatic mode follows the active display's resolution and DPI; the scale multiplier applies in both modes (75–125%)."
                             color: root.textMutedColor
                             font.pixelSize: 17
                             wrapMode: Text.Wrap
@@ -1782,11 +1786,12 @@ Window {
                             clip: true
 
                             Image {
+                                mipmap: true
                                 anchors.fill: parent
                                 visible: root.pendingWallpaper !== "" && root.pendingWallpaper !== "none"
                                 source: root.wallpaperSourceFor(root.pendingWallpaper)
-                                sourceSize.width: Math.max(1, Math.round(wallpaperPreview.width))
-                                sourceSize.height: Math.max(1, Math.round(wallpaperPreview.height))
+                                sourceSize.width: Math.max(1, Math.round((wallpaperPreview.width) * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round((wallpaperPreview.height) * root.assetScale))
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
@@ -1866,11 +1871,12 @@ Window {
                                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                                             Image {
+                                                mipmap: true
                                                 anchors.fill: parent
                                                 visible: wallpaperTile.kind === "builtin" || wallpaperTile.kind === "saved"
                                                 source: wallpaperTile.preview
-                                                sourceSize.width: 176
-                                                sourceSize.height: 238
+                                                sourceSize.width: Math.max(1, Math.round(176 * root.assetScale))
+                                                sourceSize.height: Math.max(1, Math.round(238 * root.assetScale))
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
                                                 cache: true
@@ -2159,14 +2165,15 @@ Window {
                                 }
                             }
                             Image {
+                                mipmap: true
                                 id: manageAppsChevron
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 16
                                 height: 28
                                 source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                                sourceSize.width: 16
-                                sourceSize.height: 28
+                                sourceSize.width: Math.max(1, Math.round(16 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(28 * root.assetScale))
                                 rotation: 180
                                 smooth: true
                             }
@@ -2327,14 +2334,15 @@ Window {
                         }
 
                         Image {
+                            mipmap: true
                             id: debugChevron
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             width: 18
                             height: 30
                             source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                            sourceSize.width: 18
-                            sourceSize.height: 30
+                            sourceSize.width: Math.max(1, Math.round(18 * root.assetScale))
+                            sourceSize.height: Math.max(1, Math.round(30 * root.assetScale))
                             rotation: 180
                             smooth: true
                         }
@@ -2831,14 +2839,15 @@ Window {
                         }
                     }
                     Image {
+                        mipmap: true
                         id: softRebootChevron
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
                         source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                        sourceSize.width: 16
-                        sourceSize.height: 28
+                        sourceSize.width: Math.max(1, Math.round(16 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(28 * root.assetScale))
                         rotation: 180
                         smooth: true
                     }
@@ -2882,14 +2891,15 @@ Window {
                         }
                     }
                     Image {
+                        mipmap: true
                         id: xfceChevron
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
                         source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                        sourceSize.width: 16
-                        sourceSize.height: 28
+                        sourceSize.width: Math.max(1, Math.round(16 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(28 * root.assetScale))
                         rotation: 180
                         smooth: true
                     }
@@ -2933,14 +2943,15 @@ Window {
                         }
                     }
                     Image {
+                        mipmap: true
                         id: restoreChevron
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
                         source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                        sourceSize.width: 16
-                        sourceSize.height: 28
+                        sourceSize.width: Math.max(1, Math.round(16 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(28 * root.assetScale))
                         rotation: 180
                         smooth: true
                     }
@@ -2984,14 +2995,15 @@ Window {
                         }
                     }
                     Image {
+                        mipmap: true
                         id: rebootChevron
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16
                         height: 28
                         source: Settings.dataDirUrl + "/icons/back-chevron-" + Settings.accent + ".svg"
-                        sourceSize.width: 16
-                        sourceSize.height: 28
+                        sourceSize.width: Math.max(1, Math.round(16 * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round(28 * root.assetScale))
                         rotation: 180
                         smooth: true
                     }
@@ -3122,6 +3134,7 @@ Window {
                                 border.width: 1
 
                                 Image {
+                                    mipmap: true
                                     id: hostAppIcon
                                     anchors.left: parent.left
                                     anchors.leftMargin: 14
@@ -3131,8 +3144,8 @@ Window {
                                     source: modelData.iconSource && modelData.iconSource.length > 0
                                             ? modelData.iconSource
                                             : Settings.dataDirUrl + "/icons/apps/app-generic-" + Settings.accent + ".svg"
-                                    sourceSize.width: 42
-                                    sourceSize.height: 42
+                                    sourceSize.width: Math.max(1, Math.round(42 * root.assetScale))
+                                    sourceSize.height: Math.max(1, Math.round(42 * root.assetScale))
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                 }
@@ -3502,22 +3515,24 @@ Window {
                             clip: true
 
                             Image {
+                                mipmap: true
                                 anchors.centerIn: parent
                                 visible: modelData.isDir
                                 width: 38
                                 height: 38
                                 source: Settings.dataDirUrl + "/icons/apps/app-files-" + Settings.accent + ".svg"
-                                sourceSize.width: 38
-                                sourceSize.height: 38
+                                sourceSize.width: Math.max(1, Math.round(38 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(38 * root.assetScale))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }
                             Image {
+                                mipmap: true
                                 anchors.fill: parent
                                 visible: !modelData.isDir
                                 source: modelData.isDir ? "" : modelData.url
-                                sourceSize.width: 62
-                                sourceSize.height: 62
+                                sourceSize.width: Math.max(1, Math.round(62 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(62 * root.assetScale))
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
@@ -3754,6 +3769,7 @@ Window {
                     color: root.surfaceLowColor
                 }
                 Image {
+                    mipmap: true
                     x: (wallpaperCropOverlay.cropW - wallpaperCropOverlay.displayW) / 2
                        + wallpaperCropOverlay.offsetX
                     y: (wallpaperCropOverlay.cropH - wallpaperCropOverlay.displayH) / 2

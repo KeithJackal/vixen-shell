@@ -4,6 +4,7 @@
  * shell's libhybris/Mali environment) exposing FilesBackend as `Files`.
  */
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
@@ -15,6 +16,9 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    // Vector glyph outlines stay anti-aliased/crisp at fractional UI scales.
+    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+
     app.setApplicationName(QStringLiteral("vixen-files"));
     app.setOrganizationName(QStringLiteral("Vixen"));
 

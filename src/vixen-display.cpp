@@ -11,12 +11,12 @@
 #include <QScreen>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QWindow>
 
 #include <cmath>
 
 namespace {
 
-constexpr double kBaselineDpi = 330.0;
 constexpr int kMinUiScalePercent = 75;
 constexpr int kMaxUiScalePercent = 125;
 
@@ -31,9 +31,8 @@ bool plausibleDpi(double dpi)
     return std::isfinite(dpi) && dpi >= 50.0 && dpi <= 1500.0;
 }
 
-QSize screenPixelSize()
+QSize screenPixelSize(QScreen *screen)
 {
-    QScreen *screen = QGuiApplication::primaryScreen();
     if (!screen)
         return QSize();
     QSize logical = screen->geometry().size();
@@ -46,8 +45,6 @@ QSize screenPixelSize()
 VixenDisplay::VixenDisplay(QObject *parent)
     : QObject(parent)
 {
-    detectScreenDpi();
-
     m_settings = new QSettings(QStringLiteral("Vixen"), QStringLiteral("vixen-settings"), this);
     const QString dir = configDirPath();
     QDir().mkpath(dir);
@@ -57,52 +54,182 @@ VixenDisplay::VixenDisplay(QObject *parent)
         m_watcher->addPath(m_settings->fileName());
     connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &VixenDisplay::reload);
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &VixenDisplay::reload);
+
+    // Follow the active screen and any window/top-level screen changes so
+    // scaling tracks the current resolution/DPI live instead of startup state.
+    connect(qApp, &QGuiApplication::primaryScreenChanged, this, [this](QScreen *) {
+        refreshDisplay();
+    });
+    connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *) {
+        refreshDisplay();
+    });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) {
+        refreshDisplay();
+    });
+    connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow *) {
+        refreshDisplay();
+    });
+
+    refreshDisplay();
     reload();
 
-    qInfo().noquote() << QStringLiteral("VixenDisplay: screen DPI %1 (%2), baseline %3, auto=%4, uiScale=%5%")
+    qInfo().noquote() << QStringLiteral("VixenDisplay: screen %1x%2 (%3), DPI %4 (%5), logical DPI %6, ratio %7, auto=%8, uiScale=%9%")
+                             .arg(m_screenWidth)
+                             .arg(m_screenHeight)
+                             .arg(m_screenName.isEmpty() ? QStringLiteral("unknown") : m_screenName)
                              .arg(QString::number(m_screenDpi, 'f', 1))
                              .arg(m_dpiSource)
-                             .arg(QString::number(kBaselineDpi, 'f', 0))
+                             .arg(QString::number(m_logicalDpi, 'f', 1))
+                             .arg(m_logicalDpi > 0.0
+                                      ? QString::number(m_screenDpi / m_logicalDpi, 'f', 3)
+                                      : QStringLiteral("n/a"))
                              .arg(m_autoDpiScaling ? QStringLiteral("on") : QStringLiteral("off"))
                              .arg(m_uiScalePercent);
 }
 
 VixenDisplay::~VixenDisplay() = default;
 
-void VixenDisplay::detectScreenDpi()
+QWindow *VixenDisplay::activeWindow()
 {
+    if (QWindow *window = QGuiApplication::focusWindow())
+        return window;
+    for (QWindow *window : QGuiApplication::allWindows()) {
+        if (window && (window->isActive() || window->isVisible()))
+            return window;
+    }
+    return nullptr;
+}
+
+QScreen *VixenDisplay::activeScreen()
+{
+    if (QWindow *window = activeWindow()) {
+        if (QScreen *screen = window->screen())
+            return screen;
+    }
+    return QGuiApplication::primaryScreen();
+}
+
+void VixenDisplay::watchScreen(QScreen *screen)
+{
+    if (m_screen == screen)
+        return;
+    if (m_screen)
+        QObject::disconnect(m_screen, nullptr, this, nullptr);
+    m_screen = screen;
+    if (!screen)
+        return;
+    connect(screen, &QScreen::geometryChanged, this, [this](const QRect &) {
+        refreshDisplay();
+    });
+    connect(screen, &QScreen::physicalSizeChanged, this, [this](const QSizeF &) {
+        refreshDisplay();
+    });
+    connect(screen, &QScreen::logicalDotsPerInchChanged, this, [this](qreal) {
+        refreshDisplay();
+    });
+    connect(screen, &QScreen::physicalDotsPerInchChanged, this, [this](qreal) {
+        refreshDisplay();
+    });
+}
+
+void VixenDisplay::watchWindow(QWindow *window)
+{
+    if (m_window == window)
+        return;
+    if (m_window)
+        QObject::disconnect(m_window, nullptr, this, nullptr);
+    m_window = window;
+    if (window) {
+        connect(window, &QWindow::screenChanged, this, [this](QScreen *) {
+            refreshDisplay();
+        });
+    }
+}
+
+void VixenDisplay::refreshDisplay()
+{
+    watchWindow(activeWindow());
+    QScreen *screen = activeScreen();
+    watchScreen(screen);
+
+    int width = 0;
+    int height = 0;
+    double dpr = 1.0;
+    double logicalDpi = 0.0;
+    QString name;
+    QSize px;
+    if (screen) {
+        px = screenPixelSize(screen);
+        width = px.width();
+        height = px.height();
+        dpr = screen->devicePixelRatio() > 0.0 ? screen->devicePixelRatio() : 1.0;
+        const double screenLogicalDpi = screen->logicalDotsPerInch();
+        if (std::isfinite(screenLogicalDpi) && screenLogicalDpi > 0.0)
+            logicalDpi = screenLogicalDpi;
+        name = screen->name();
+    }
+
     QString source = QStringLiteral("unknown");
     double dpi = 0.0;
-    if (Q_UNLIKELY(!qEnvironmentVariable("VIXEN_SCREEN_DPI").trimmed().isEmpty())) {
+    if (Q_UNLIKELY(!qEnvironmentVariable("VIXEN_SCREEN_DPI").trimmed().isEmpty()))
         dpi = detectDpiFromEnvironment(&source);
-    }
-    if (!plausibleDpi(dpi)) {
-        // Qt often falls back to a generic 100 DPI on fbdev/EGLFS panels with
-        // no EDID; only trust Qt-reported screen metrics when they look like a
-        // real high-DPI mobile panel. EDID/Android density props are checked
-        // next, then the Qt value is kept as a last-resort desktop fallback.
+
+    if (!plausibleDpi(dpi) && screen) {
         QString qtSource = QStringLiteral("qt-screen");
-        const double qtDpi = detectDpiFromQt(&qtSource);
-        if (plausibleDpi(qtDpi) && qtDpi >= 200.0) {
+        const double qtDpi = detectDpiFromQt(screen, &qtSource);
+        // Qt may synthesize physicalDotsPerInch from logical DPI when no real
+        // panel size is exposed (common on fbdev/EGLFS). Treat that generic
+        // value as a last-resort fallback and prefer EDID/Android density data.
+        const bool qtGeneric = plausibleDpi(qtDpi) && logicalDpi > 0.0
+                               && std::abs(qtDpi - logicalDpi) <= 0.5;
+        if (plausibleDpi(qtDpi) && !qtGeneric) {
             dpi = qtDpi;
             source = qtSource;
         } else {
-            dpi = detectDpiFromEdid(&source);
-            if (!plausibleDpi(dpi))
-                dpi = detectDpiFromAndroidProps(&source);
-            if (!plausibleDpi(dpi) && plausibleDpi(qtDpi)) {
-                dpi = qtDpi;
-                source = qtSource;
+            QString edidSource = QStringLiteral("edid");
+            const double edidDpi = detectDpiFromEdid(px, name, &edidSource);
+            if (plausibleDpi(edidDpi)) {
+                dpi = edidDpi;
+                source = edidSource;
+            } else {
+                QString androidSource = QStringLiteral("android-props");
+                const double androidDpi = detectDpiFromAndroidProps(&androidSource);
+                if (plausibleDpi(androidDpi)) {
+                    dpi = androidDpi;
+                    source = androidSource;
+                } else if (plausibleDpi(qtDpi)) {
+                    dpi = qtDpi;
+                    source = qtSource;
+                }
             }
         }
     }
+
     if (!plausibleDpi(dpi)) {
         dpi = 0.0;
         source = QStringLiteral("unreported");
     }
+
+    const bool dpiChanged = !qFuzzyCompare(m_screenDpi + 1.0, dpi + 1.0)
+                            || source != m_dpiSource;
+    const bool metricsChanged = width != m_screenWidth
+                                || height != m_screenHeight
+                                || !qFuzzyCompare(m_logicalDpi + 1.0, logicalDpi + 1.0)
+                                || !qFuzzyCompare(m_devicePixelRatio + 1.0, dpr + 1.0)
+                                || name != m_screenName;
+
+    m_screenWidth = width;
+    m_screenHeight = height;
     m_screenDpi = dpi;
     m_dpiSource = source;
-    emit screenDpiChanged();
+    m_logicalDpi = logicalDpi;
+    m_devicePixelRatio = dpr;
+    m_screenName = name;
+
+    if (dpiChanged)
+        emit screenDpiChanged();
+    if (metricsChanged || dpiChanged)
+        emit displayChanged();
 }
 
 double VixenDisplay::detectDpiFromEnvironment(QString *source)
@@ -118,12 +245,11 @@ double VixenDisplay::detectDpiFromEnvironment(QString *source)
     return 0.0;
 }
 
-double VixenDisplay::detectDpiFromQt(QString *source)
+double VixenDisplay::detectDpiFromQt(QScreen *screen, QString *source)
 {
-    QScreen *screen = QGuiApplication::primaryScreen();
     if (!screen)
         return 0.0;
-    const QSize px = screenPixelSize();
+    const QSize px = screenPixelSize(screen);
     const QSizeF mm = screen->physicalSize();
     if (mm.width() >= 20.0 && mm.height() >= 20.0 && px.width() > 0 && px.height() > 0) {
         const double diagInch = std::hypot(mm.width(), mm.height()) / 25.4;
@@ -145,22 +271,37 @@ double VixenDisplay::detectDpiFromQt(QString *source)
     return 0.0;
 }
 
-double VixenDisplay::detectDpiFromEdid(QString *source)
+double VixenDisplay::detectDpiFromEdid(const QSize &px, const QString &screenName, QString *source)
 {
-    const QSize px = screenPixelSize();
     if (px.width() <= 0 || px.height() <= 0)
         return 0.0;
     QStringList paths;
+    bool matchedScreen = false;
     const QDir drm(QStringLiteral("/sys/class/drm"));
-    for (const QString &entry : drm.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        const QString path = drm.filePath(entry + QStringLiteral("/edid"));
-        if (QFileInfo::exists(path))
-            paths.append(path);
+    const QStringList entries = drm.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    // Prefer the DRM connector matching the active screen name.
+    if (!screenName.isEmpty()) {
+        for (const QString &entry : entries) {
+            if (entry == screenName || entry.endsWith(QLatin1Char('-') + screenName)) {
+                const QString path = drm.filePath(entry + QStringLiteral("/edid"));
+                if (QFileInfo::exists(path) && !paths.contains(path)) {
+                    paths.append(path);
+                    matchedScreen = true;
+                }
+            }
+        }
     }
     for (const QString &candidate : { QStringLiteral("/sys/class/graphics/fb0/edid"),
                                       QStringLiteral("/sys/class/graphics/fb1/edid") }) {
         if (QFileInfo::exists(candidate) && !paths.contains(candidate))
             paths.append(candidate);
+    }
+    if (!matchedScreen) {
+        for (const QString &entry : entries) {
+            const QString path = drm.filePath(entry + QStringLiteral("/edid"));
+            if (QFileInfo::exists(path) && !paths.contains(path))
+                paths.append(path);
+        }
     }
     for (const QString &path : paths) {
         QFile f(path);
@@ -239,6 +380,7 @@ void VixenDisplay::reload()
 
 void VixenDisplay::refresh()
 {
+    refreshDisplay();
     reload();
 }
 

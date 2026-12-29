@@ -18,36 +18,28 @@ import "../qml"
 
 Window {
     id: root
-    width: 720
-    height: 1214
+    width: Screen.width
+    height: Screen.height
     visible: true
     color: root.backgroundColor
 
     // Shared aspect-aware viewport: uniform scale, no content stretch.
     // Override "block" to prevent horizontal content spanning near 1:1.
     property string vixenHorizontalSpan: "allow"
-    property bool uiReady: false
     VixenViewport {
         id: vp
-        windowWidth: 720
-        windowHeight: 1214
+        windowWidth: root.width
+        windowHeight: root.height
         baseWidth: 720
         baseHeight: 1214
         statusBarHeight: 66
         horizontalSpan: root.vixenHorizontalSpan
-        transitionsEnabled: root.uiReady
     }
     readonly property real uiScale: vp.scale
     readonly property real logicalWidth: vp.logicalWidth
     readonly property real logicalHeight: vp.logicalHeight
-    function syncViewportSize() {
-        if (vp.windowWidth !== root.width)
-            vp.windowWidth = root.width
-        if (vp.windowHeight !== root.height)
-            vp.windowHeight = root.height
-    }
-    onWidthChanged: root.syncViewportSize()
-    onHeightChanged: root.syncViewportSize()
+    readonly property real assetScale: vp.assetScale
+    readonly property real layerScale: vp.layerScale
 
     property color accentColor: Files.accentColor
     readonly property bool isLight: Files.isLight
@@ -288,8 +280,6 @@ Window {
     }
 
     Component.onCompleted: {
-        root.syncViewportSize()
-        Qt.callLater(function() { root.uiReady = true })
     }
 
     // Opaque full-window background (host Wayland alpha buffers can otherwise
@@ -309,6 +299,8 @@ Window {
         height: vp.logicalHeight
         scale: root.uiScale
         transformOrigin: Item.TopLeft
+        antialiasing: true
+        smooth: true
         Column {
             id: filesPage
             anchors.fill: parent
@@ -622,11 +614,12 @@ Window {
                             clip: true
 
                             Image {
+                                mipmap: true
                                 id: thumbImage
                                 anchors.fill: parent
                                 source: modelData.kind === "image" && modelData.imageUrl ? modelData.imageUrl : ""
-                                sourceSize.width: 120
-                                sourceSize.height: 120
+                                sourceSize.width: Math.max(1, Math.round(120 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(120 * root.assetScale))
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
@@ -799,11 +792,12 @@ Window {
                             clip: true
 
                             Image {
+                                mipmap: true
                                 id: gridImage
                                 anchors.fill: parent
                                 source: modelData.kind === "image" && modelData.imageUrl ? modelData.imageUrl : ""
-                                sourceSize.width: 240
-                                sourceSize.height: 240
+                                sourceSize.width: Math.max(1, Math.round(240 * root.assetScale))
+                                sourceSize.height: Math.max(1, Math.round(240 * root.assetScale))
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
@@ -921,11 +915,12 @@ Window {
                     clip: true
 
                     Image {
+                        mipmap: true
                         anchors.fill: parent
                         anchors.margins: 12
                         source: Files.imageUrl
-                        sourceSize.width: parent.width
-                        sourceSize.height: parent.height
+                        sourceSize.width: Math.max(1, Math.round((parent.width) * root.assetScale))
+                        sourceSize.height: Math.max(1, Math.round((parent.height) * root.assetScale))
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         cache: false

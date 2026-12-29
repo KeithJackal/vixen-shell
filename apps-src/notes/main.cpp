@@ -4,6 +4,7 @@
  * and loads notes.qml (VIXEN_NOTES_QML override).
  */
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
@@ -15,6 +16,9 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    // Vector glyph outlines stay anti-aliased/crisp at fractional UI scales.
+    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+
     app.setApplicationName(QStringLiteral("vixen-notes"));
     app.setOrganizationName(QStringLiteral("Vixen"));
 

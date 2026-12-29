@@ -5,33 +5,34 @@ import QtQuick
  * VixenViewport — shared aspect-aware layout metrics for the shell and every
  * bundled Qt Quick app.
  *
- * The UI is authored in a 720-wide portrait design space (shell 720x1280,
- * app viewport 720x1214 below the 66 px shell status bar).  We never stretch
- * that design space: `scale` is a single uniform factor that fits the base
- * design inside the physical window, so:
+ * The UI is authored in a fixed portrait design space (shell 720x1280,
+ * app viewport 720x1214 below the 66 px shell status bar). Those are layout
+ * coordinates, not a hard-coded target display resolution. We never stretch
+ * that design space: `scale` is a single uniform factor fitted to the current
+ * window/viewport, so:
  *
- *  - 9:16  (720x1280): scale matches the device, logical size = base size.
- *  - 9:21  (narrow/tall): width scale wins; logicalHeight grows (> base), so
- *    layouts/list viewports expand vertically.
- *  - High-DPI portrait panels: automatic DPI scaling (detected DPI / 330
- *    baseline) keeps elements at the test-hardware physical size, so the
- *    logical canvas grows horizontally/vertically instead of inflating UI.
- *  - 16:9  (wide/widen): height scale wins; logicalWidth grows (> base).
+ *  - Portrait displays: fit scale maps the authored layout onto the active
+ *    window; narrower/taller panels grow logicalHeight so lists expand.
+ *  - High-DPI density scaling: the active screen's reported physical DPI is
+ *    compared with the same screen's Qt logical DPI (no fixed reference DPI),
+ *    keeping UI elements at a consistent physical density without inflating
+ *    past the fitted viewport. The logical canvas grows instead.
+ *  - Wide displays: height scale wins; logicalWidth grows (> base).
  *    The shell anchors its phone-width content column in the centre and fills
  *    the outer gutters with the theme background.
- *  - 1:1   (near square): logicalWidth also grows.  Apps that allow horizontal
+ *  - Near-square displays: logicalWidth also grows. Apps that allow horizontal
  *    content spanning use the full logical width; apps that block it stay in
- *    a centred 720-wide column (background gutters either side).
+ *    a centred content column (background gutters either side).
  *
  * `horizontalSpan` is the app override:
  *   "allow" — span horizontally when the display is near-square
- *   "block" — always keep the 720-wide centred content column
+ *   "block" — always keep the centred content column
  *   "auto"  — same as allow for Vixen apps (safe default)
  *
- * The target* values are instant; the exposed layout values (scale,
- * logicalWidth/Height, contentWidth/X) animate smoothly toward them for a
- * slight transition when the shell window is resized (disable during initial
- * bring-up via `transitionsEnabled: false`, then enable once ready).
+ * The layout values update immediately on resize or scaling changes (no
+ * animated transform/layout interpolation) so text and assets are laid out
+ * once at their final pixel size instead of resampling through fractional
+ * intermediate scales.
  *
  * AVOID content stretch: callers scale their root design Item uniformly by
  * `scale` and size it with `contentWidth` x `logicalHeight`.
@@ -39,11 +40,12 @@ import QtQuick
 QtObject {
     id: vp
 
-    // Physical window size (pixels).
-    property real windowWidth: 720
-    property real windowHeight: 1280
+    // Current active window/viewport size in Qt logical pixels.
+    property real windowWidth: 0
+    property real windowHeight: 0
 
-    // Design-space base dimensions.
+    // Authored design-space dimensions (layout coordinates, not a target
+    // display resolution).
     property real baseWidth: 720
     property real baseHeight: 1280
 
@@ -64,31 +66,42 @@ QtObject {
                                   ? VixenDisplay.autoDpiScaling : true
     property real screenDpi: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
                              ? VixenDisplay.screenDpi : 0
-    property real baselineDpi: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
-                               ? VixenDisplay.baselineDpi : 330
+    property real logicalDpi: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                              ? VixenDisplay.logicalDpi : 0
     property real userScale: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
                              ? VixenDisplay.uiScalePercent / 100.0 : 1.0
 
-    // Smooth transition for layout scaling changes (live window resize).
-    property bool transitionsEnabled: true
-    property int transitionDuration: 170
+    // Active Qt device pixel ratio (used to size layered-effect textures).
+    property real devicePixelRatio: (typeof VixenDisplay !== "undefined" && VixenDisplay !== null)
+                                    ? VixenDisplay.devicePixelRatio : 1.0
 
-    // Fit scale of the authored 720-wide design space (kept as the fallback
-    // when DPI is not reported or automatic DPI scaling is disabled).
-    readonly property real fitScale: Math.max(0.01,
-        Math.min(windowWidth / baseWidth, windowHeight / baseHeight))
-    // Physical display DPI relative to the YMP-A1 330 DPI test-hardware
-    // baseline. Desktop/low-DPI screens (<200 DPI) keep the classic fit scale.
-    readonly property real detectedDpiScale: (screenDpi >= 200 && screenDpi <= 1200 && baselineDpi > 0)
-                                             ? screenDpi / baselineDpi : 0
-    // Keep the authored design fitting when the physical panel is smaller,
-    // but do not inflate elements on high-DPI panels beyond their baseline
-    // physical size.
-    readonly property real baseScale: (autoDpiScaling && detectedDpiScale > 0)
+    // Fit scale of the authored design space to the currently active window.
+    // Guard the very first frame before the window reports its real size.
+    readonly property real fitScale: (windowWidth > 0 && windowHeight > 0)
+        ? Math.max(0.01, Math.min(windowWidth / baseWidth, windowHeight / baseHeight))
+        : 1.0
+    // Density ratio from the currently active screen: reported physical DPI
+    // over Qt's logical DPI for that same screen. No fixed DPI baseline is
+    // assumed; when panels report no distinct density (or scaling is off),
+    // the fitted scale is used directly.
+    readonly property real detectedDpiScale: (autoDpiScaling
+                                               && screenDpi > 0 && logicalDpi > 0
+                                               && Math.abs(screenDpi - logicalDpi) > 0.5)
+                                              ? screenDpi / logicalDpi : 0
+    // Never exceed the fitted viewport; density scaling only prevents
+    // physical elements from inflating on panels whose logical DPI differs
+    // from their reported physical density.
+    readonly property real baseScale: detectedDpiScale > 0
                                       ? Math.min(fitScale, detectedDpiScale)
                                       : fitScale
     readonly property real clampedUserScale: Math.max(0.5, Math.min(2.0, userScale))
     readonly property real targetScale: Math.max(0.01, baseScale * clampedUserScale)
+    // Quantized supersampling factor for SVG/raster assets and layered
+    // effects. It changes only in 25% steps so rescaling does not reload or
+    // re-rasterize artwork on every intermediate fractional scale.
+    readonly property real assetScale: Math.max(1.0,
+        Math.min(4.0, Math.ceil(targetScale * 4.0) / 4.0))
+    readonly property real layerScale: assetScale * Math.max(1.0, devicePixelRatio)
     readonly property real targetLogicalWidth: windowWidth / targetScale
     readonly property real targetLogicalHeight: windowHeight / targetScale
 
@@ -118,32 +131,10 @@ QtObject {
         : Math.min(targetLogicalWidth, baseWidth)
     readonly property real targetContentX: (targetLogicalWidth - targetContentWidth) / 2
 
-    // Animated outputs consumed by the shell/app canvas (Behavior smooths
-    // live window-resize changes; initial sync happens with transitions off).
+    // Instant layout outputs consumed by the shell/app canvas.
     property real scale: targetScale
     property real logicalWidth: targetLogicalWidth
     property real logicalHeight: targetLogicalHeight
     property real contentWidth: targetContentWidth
     property real contentX: targetContentX
-
-    Behavior on scale {
-        enabled: vp.transitionsEnabled && vp.transitionDuration > 0
-        NumberAnimation { duration: vp.transitionDuration; easing.type: Easing.OutCubic }
-    }
-    Behavior on logicalWidth {
-        enabled: vp.transitionsEnabled && vp.transitionDuration > 0
-        NumberAnimation { duration: vp.transitionDuration; easing.type: Easing.OutCubic }
-    }
-    Behavior on logicalHeight {
-        enabled: vp.transitionsEnabled && vp.transitionDuration > 0
-        NumberAnimation { duration: vp.transitionDuration; easing.type: Easing.OutCubic }
-    }
-    Behavior on contentWidth {
-        enabled: vp.transitionsEnabled && vp.transitionDuration > 0
-        NumberAnimation { duration: vp.transitionDuration; easing.type: Easing.OutCubic }
-    }
-    Behavior on contentX {
-        enabled: vp.transitionsEnabled && vp.transitionDuration > 0
-        NumberAnimation { duration: vp.transitionDuration; easing.type: Easing.OutCubic }
-    }
 }

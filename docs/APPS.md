@@ -30,18 +30,25 @@ compiled Qt app.
 ### Dynamic scaling rules
 
 Each bundled QML app wraps its UI in a uniformly scaled `appCanvas` driven by
-the shared `qml/VixenViewport.qml` (base 720x1214 below the shell status bar)
-and the shared `VixenDisplay` context object (new `src/vixen-display.{h,cpp}`):
-detected display DPI (env `VIXEN_SCREEN_DPI`, Qt >=200 DPI, EDID, Android
-`ro.sf.lcd_density`; unreported panels keep fitted scaling), auto DPI scaling
-relative to the 330 DPI test-hardware baseline, and user `uiScalePercent`
-(75–125) persisted in `Vixen/vixen-settings` (`autoDpiScaling`,
-`uiScalePercent`). `vixenHorizontalSpan` is the per-app override: `"allow"`
-permits horizontal content spanning on near-square and portrait high-DPI
-displays, `"block"` keeps the 720-wide column centred (Music and Settings use
-`block`; Files, Notes, Terminal and Browser allow spanning). App windows
-receive the full physical viewport size via Wayland xdg configure and rescale
-live on compositor resize or scaling changes.
+the shared `qml/VixenViewport.qml` (authored design space 720x1214 below the
+shell status bar) and the shared `VixenDisplay` context object
+(`src/vixen-display.{h,cpp}`), which tracks the active screen's live
+resolution, physical/logical DPI and device pixel ratio (env
+`VIXEN_SCREEN_DPI`, active-screen Qt metrics, EDID, Android
+`ro.sf.lcd_density`; no fixed panel resolution or reference DPI). Automatic
+density scaling uses the active screen's physical/logical DPI ratio capped at
+the fitted viewport scale, plus user `uiScalePercent` (75–125) persisted in
+`Vixen/vixen-settings` (`autoDpiScaling`, `uiScalePercent`).
+`vixenHorizontalSpan` is the per-app override: `"allow"` permits horizontal
+content spanning on near-square and portrait high-DPI displays, `"block"`
+keeps the centred content column (Music and Settings use `block`; Files,
+Notes, Terminal and Browser allow spanning). App windows receive the full
+physical viewport size via Wayland xdg configure and rescale live on
+compositor resize or scaling changes. Scaling updates are applied directly and
+image `sourceSize` / layered-effect `textureSize` values use the quantized
+`assetScale`/`layerScale` from `VixenViewport`; images enable mipmaps,
+scaled canvases enable antialiasing, and app entry points use Qt curve glyph
+rendering so text and icons stay smooth at fractional UI scales.
 
 ## 2. Universal app control D-Bus interface
 
@@ -421,9 +428,9 @@ card backgrounds.
   - Display: brightness percentage + larger Slider (5–100, accent fill/knob,
     44 px handle), screen timeout chips (30 s / 1 min / 2 min / 5 min /
     10 min / Never; 72 px tall), and **UI scaling** controls: **Automatic DPI
-    scaling** toggle (shows detected DPI or unreported fallback) + **UI scale**
-    slider (75–125%) bound live to `VixenDisplay` (`autoDpiScaling`,
-    `uiScalePercent` in `Vixen/vixen-settings`).
+    scaling** toggle (shows the active display resolution and DPI when
+    available) + **UI scale** slider (75–125%) bound live to `VixenDisplay`
+    (`autoDpiScaling`, `uiScalePercent` in `Vixen/vixen-settings`).
   - Battery: vertical battery icon on the left (134 px wide, body 262 px
     tall, 10 px left/right padding around the icon, percentage centered inside
     the accent fill that rises from the bottom) and a 2-column stats grid to
