@@ -1,0 +1,109 @@
+name: Discord Release Notification
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag for the test notification
+        required: false
+        default: bridge-test
+      name:
+        description: Release title for the test notification
+        required: false
+        default: Vixen release notifications connected
+      body:
+        description: Release body for the test notification
+        required: false
+        default: "The GitHub → Discord release notification bridge is active. Future Vixen releases will be announced here automatically."
+      url:
+        description: Release URL for the test notification
+        required: false
+        default: "https://github.com/KeithJackal/vixen-shell/releases"
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post release to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_BODY: ${{ inputs.body }}
+          INPUT_URL: ${{ inputs.url }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::error::DISCORD_RELEASE_WEBHOOK secret is not configured"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import urllib.request
+
+          event = os.environ.get("EVENT_NAME", "")
+          if event == "workflow_dispatch":
+              tag = os.environ.get("INPUT_TAG") or "bridge-test"
+              name = os.environ.get("INPUT_NAME") or "Vixen release notifications connected"
+              url = os.environ.get("INPUT_URL") or "https://github.com/KeithJackal/vixen-shell/releases"
+              body = os.environ.get("INPUT_BODY") or ""
+              prerelease = False
+          else:
+              tag = os.environ.get("RELEASE_TAG") or ""
+              name = os.environ.get("RELEASE_NAME") or ("Vixen " + tag).strip()
+              url = os.environ.get("RELEASE_URL") or ""
+              body = os.environ.get("RELEASE_BODY") or ""
+              prerelease = os.environ.get("RELEASE_PRERELEASE", "false").lower() == "true"
+
+          title = (name or ("Vixen " + tag)).strip()[:256]
+          description = body.strip()
+          if len(description) > 4000:
+              description = description[:3997].rstrip() + "..."
+          if not description:
+              description = "Release published on GitHub."
+
+          embed = {
+              "title": title,
+              "url": url,
+              "description": description,
+              "color": 0xE05A5A,
+              "fields": [
+                  {
+                      "name": "Version",
+                      "value": ("`" + tag + "`")[:1024] if tag else "`untagged`",
+                      "inline": True,
+                  }
+              ],
+              "footer": {"text": "Vixen GitHub Releases"},
+              "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          if prerelease:
+              embed["fields"].append({"name": "Channel", "value": "Pre-release", "inline": True})
+
+          payload = {"username": "Vixen Releases", "embeds": [embed]}
+          request = urllib.request.Request(
+              os.environ["DISCORD_WEBHOOK_URL"],
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Content-Type": "application/json",
+                  "User-Agent": "VixenReleaseBridge/1.0",
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              print("Discord webhook HTTP", response.status)
+              if response.status not in (200, 204):
+                  raise SystemExit(1)
+          PY
