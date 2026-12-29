@@ -277,6 +277,10 @@ private:
     void loadAboutInfo();
     void showNotice(const QString &text);
     static QString readTextFile(const QString &path);
+    void pollBatteryAsync();
+    void applyBatteryValues(int percent, const QString &status, const QString &source,
+                            const QString &health, const QString &technology,
+                            double tempC, double voltageV, double currentMa);
 
     // Wi-Fi helpers.
     void refreshWifiProfiles();
@@ -328,6 +332,7 @@ private:
     int m_btPollCount = 0;
     int m_wifiPollCount = 0;
     int m_pollCount = 0;
+    bool m_batteryPollInFlight = false;
 
     int m_brightness = 0;
     int m_idleTimeoutSeconds = 60;

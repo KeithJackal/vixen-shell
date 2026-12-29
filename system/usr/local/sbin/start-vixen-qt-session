@@ -270,11 +270,14 @@ else
         export QT_QPA_EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
         export QT_QPA_EGLFS_FORCE888=1
     fi
-    if [ -f /usr/lib/qt6/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-linux-dmabuf-unstable-v1.so ]; then
-        export QT_WAYLAND_SERVER_BUFFER_INTEGRATION="${QT_WAYLAND_SERVER_BUFFER_INTEGRATION:-linux-dmabuf-unstable-v1}"
-    else
-        export QT_WAYLAND_SERVER_BUFFER_INTEGRATION="${QT_WAYLAND_SERVER_BUFFER_INTEGRATION:-shm-emulation-server}"
+    if [ -z "${QT_WAYLAND_CLIENT_BUFFER_INTEGRATION:-}" ]; then
+        if [ -f /usr/lib/qt6/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-linux-dmabuf-v1.so ]; then
+            export QT_WAYLAND_CLIENT_BUFFER_INTEGRATION=linux-dmabuf-v1
+        elif [ -f /usr/lib/qt6/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-linux-dmabuf-unstable-v1.so ]; then
+            export QT_WAYLAND_CLIENT_BUFFER_INTEGRATION=linux-dmabuf-unstable-v1
+        fi
     fi
+    export QT_WAYLAND_SERVER_BUFFER_INTEGRATION="${QT_WAYLAND_SERVER_BUFFER_INTEGRATION:-shm-emulation-server}"
 fi
 export QT_IM_MODULE=qtvirtualkeyboard
 

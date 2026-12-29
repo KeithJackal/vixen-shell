@@ -32,7 +32,9 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QTimer>
+#include <QPointer>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -571,6 +573,58 @@ QString SettingsBackend::readTextFile(const QString &path)
     if (!f.open(QIODevice::ReadOnly))
         return QString();
     return QString::fromUtf8(f.readAll()).trimmed();
+}
+
+void SettingsBackend::pollBatteryAsync()
+{
+    if (m_batteryPollInFlight)
+        return;
+    m_batteryPollInFlight = true;
+    QPointer<SettingsBackend> self(this);
+    QThreadPool::globalInstance()->start([self]() {
+        const QString bat = batterySupplyDir();
+        auto batRead = [&bat](const QString &leaf) {
+            return bat.isEmpty() ? QString() : readTextFileSimple(bat + QLatin1Char('/') + leaf);
+        };
+        const int pct = batteryPercentFromDir(bat);
+        const QString status = batRead(QStringLiteral("status"));
+        const QString health = batRead(QStringLiteral("health"));
+        const QString tech = batRead(QStringLiteral("technology"));
+        const double temp = batRead(QStringLiteral("temp")).toDouble() / 10.0;
+        const double volt = batRead(QStringLiteral("voltage_now")).toDouble() / 1000000.0;
+        const double curr = batRead(QStringLiteral("current_now")).toDouble() / 1000.0;
+        const QString source = powerSourceName();
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(self.data(),
+            [self, pct, status, source, health, tech, temp, volt, curr]() {
+                if (self)
+                    self->applyBatteryValues(pct, status, source, health, tech, temp, volt, curr);
+            }, Qt::QueuedConnection);
+    });
+}
+
+void SettingsBackend::applyBatteryValues(int percent, const QString &status,
+                                         const QString &source, const QString &health,
+                                         const QString &technology, double tempC,
+                                         double voltageV, double currentMa)
+{
+    m_batteryPollInFlight = false;
+    if (percent != m_batteryPercent || status != m_batteryStatus || source != m_powerSource ||
+        health != m_batteryHealth || technology != m_batteryTechnology ||
+        std::fabs(tempC - m_batteryTempC) > 0.01 ||
+        std::fabs(voltageV - m_batteryVoltageV) > 0.001 ||
+        std::fabs(currentMa - m_batteryCurrentMa) > 0.05) {
+        m_batteryPercent = percent;
+        m_batteryStatus = status;
+        m_powerSource = source;
+        m_batteryHealth = health;
+        m_batteryTechnology = technology;
+        m_batteryTempC = tempC;
+        m_batteryVoltageV = voltageV;
+        m_batteryCurrentMa = currentMa;
+        emit batteryChanged();
+    }
 }
 
 void SettingsBackend::loadTheme()
@@ -2027,39 +2081,28 @@ void SettingsBackend::poll()
     m_pollCount++;
     refreshDebugState();
 
-    // Battery telemetry from the system battery gauge (BAT0/BAT1/battery/etc).
-    const QString bat = batterySupplyDir();
-    auto batRead = [&bat](const QString &leaf) {
-        return bat.isEmpty() ? QString() : readTextFile(bat + QLatin1Char('/') + leaf);
-    };
-    const int pct = batteryPercentFromDir(bat);
-    const QString status = batRead(QStringLiteral("status"));
-    const QString health = batRead(QStringLiteral("health"));
-    const QString tech = batRead(QStringLiteral("technology"));
-    const double temp = batRead(QStringLiteral("temp")).toDouble() / 10.0;
-    const double volt = batRead(QStringLiteral("voltage_now")).toDouble() / 1000000.0;
-    const double curr = batRead(QStringLiteral("current_now")).toDouble() / 1000.0;
-    const QString source = powerSourceName();
+    // Battery telemetry is read off the UI thread: some target kernels'
+    // fuel-gauge SRAM accessors can block for seconds on individual sysfs
+    // attributes (e.g. temp), which must never stall the Settings UI.
+    pollBatteryAsync();
 
-    if (pct != m_batteryPercent || status != m_batteryStatus || source != m_powerSource ||
-        health != m_batteryHealth || tech != m_batteryTechnology ||
-        std::fabs(temp - m_batteryTempC) > 0.01 ||
-        std::fabs(volt - m_batteryVoltageV) > 0.001 ||
-        std::fabs(curr - m_batteryCurrentMa) > 0.05) {
-        m_batteryPercent = pct;
-        m_batteryStatus = status;
-        m_powerSource = source;
-        m_batteryHealth = health;
-        m_batteryTechnology = tech;
-        m_batteryTempC = temp;
-        m_batteryVoltageV = volt;
-        m_batteryCurrentMa = curr;
-        emit batteryChanged();
+    // Display brightness (generic backlight sysfs or YMP-A1 LED node).
+    QString brightnessPath = QStringLiteral("/sys/class/leds/lcd-backlight/brightness");
+    QString maxBrightnessPath = QStringLiteral("/sys/class/leds/lcd-backlight/max_brightness");
+    if (!QFileInfo::exists(brightnessPath)) {
+        const QDir bl(QStringLiteral("/sys/class/backlight"));
+        const QStringList entries = bl.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QString &entry : entries) {
+            const QString b = bl.filePath(entry);
+            if (QFileInfo::exists(b + QStringLiteral("/brightness"))) {
+                brightnessPath = b + QStringLiteral("/brightness");
+                maxBrightnessPath = b + QStringLiteral("/max_brightness");
+                break;
+            }
+        }
     }
-
-    // Display brightness (sysfs, written by VixenSystem via shell D-Bus).
-    const int raw = readTextFile(QStringLiteral("/sys/class/leds/lcd-backlight/brightness")).toInt();
-    const int maxv = readTextFile(QStringLiteral("/sys/class/leds/lcd-backlight/max_brightness")).toInt();
+    const int raw = readTextFile(brightnessPath).toInt();
+    const int maxv = readTextFile(maxBrightnessPath).toInt();
     if (maxv > 0) {
         const int b = qBound(5, qRound(raw * 100.0 / maxv), 100);
         if (b != m_brightness) {
