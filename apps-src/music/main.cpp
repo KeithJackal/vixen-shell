@@ -23,8 +23,13 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-    // Vector glyph outlines stay anti-aliased/crisp at fractional UI scales.
-    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+    // Distance-field text (default) is fast on mobile GPUs and remains crisp
+    // at fractional scales; curve outlines can be selected for benchmarking.
+    const QString vixenTextMode = qEnvironmentVariable("VIXEN_TEXT_RENDERING").trimmed().toLower();
+    if (vixenTextMode == QLatin1String("curve"))
+        QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+    else
+        QQuickWindow::setTextRenderType(QQuickWindow::QtTextRendering);
 
     app.setQuitOnLastWindowClosed(false);
     app.setApplicationName(QStringLiteral("vixen-music"));
