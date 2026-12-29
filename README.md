@@ -14,7 +14,7 @@ We've got a discord channel set up for this, you can grab the invite [here](http
 This project was co-developed using DeepSeek V4.1 Flash 1214!!!
 If you are not interested in AI generated work then you are welcome to look away!
 
-Current version: **Vixen 1.5.2** (`src/shell-identity.h`; hotfix release `v1.5.2-hotfix`).
+Current version: **Vixen 1.5.2** (`src/shell-identity.h`).
 
 ## Socials and external contact
 
