@@ -71,6 +71,16 @@ Window {
     Behavior on textFaintColor { ColorAnimation { duration: 280; easing.type: Easing.InOutCubic } }
     Behavior on knobColor { ColorAnimation { duration: 280; easing.type: Easing.InOutCubic } }
 
+    // Flickable's clip only trims fragments; Qt Quick still submits every
+    // descendant of long pages to the renderer. Collapse off-screen rows to
+    // zero opacity (layout-safe) so only visible content reaches the GPU.
+    function contentCullOpacity(item) {
+        if (flick.height <= 0)
+            return 1
+        var viewY = item.mapToItem(flick, 0, 0).y
+        return (viewY + item.height >= -80 && viewY <= flick.height + 80) ? 1 : 0
+    }
+
     function themedIcon(name) {
         if (root.isLight)
             return Settings.dataDirUrl + "/icons/" + name.replace(".svg", "-" + Settings.accent + ".svg")
@@ -565,10 +575,12 @@ Window {
                 // Wireless
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Wireless"
                         color: root.textPrimaryColor
@@ -576,6 +588,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -583,11 +596,13 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         id: wirelessInner
                         width: parent.width
                         spacing: 18
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 84
 
@@ -608,6 +623,7 @@ Window {
                             }
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.leftMargin: 78
                                 anchors.right: wifiSwitch.left
@@ -616,6 +632,7 @@ Window {
                                 spacing: 6
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Wi-Fi"
                                     color: root.textPrimaryColor
@@ -623,6 +640,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: root.wifiSubtitle()
                                     color: root.textMutedColor
@@ -632,6 +650,7 @@ Window {
                             }
 
                             ToggleSwitch {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: wifiSwitch
                                 anchors.right: parent.right
                                 anchors.rightMargin: 0
@@ -644,16 +663,19 @@ Window {
 
                         // Wi-Fi network list
                         Column {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: wifiPanel
                             width: parent.width
                             spacing: 12
                             visible: Settings.wifiAvailable && Settings.wifiEnabled
 
                             Item {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 height: 56
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: Settings.wifiScanning ? "Scanning for networks…"
@@ -664,6 +686,7 @@ Window {
                                 }
 
                                 SmallButton {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 128
@@ -676,6 +699,7 @@ Window {
                             }
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: wifiNetworkList
                                 width: parent.width
                                 spacing: 0
@@ -691,6 +715,7 @@ Window {
                                         border.width: 0
 
                                         Rectangle {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.bottom: parent.bottom
@@ -714,11 +739,13 @@ Window {
                                         }
 
                                         Item {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.fill: parent
                                             anchors.leftMargin: 14
                                             anchors.rightMargin: 12
 
                                             SignalBars {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 40
@@ -727,6 +754,7 @@ Window {
                                             }
 
                                             Column {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 anchors.left: parent.left
                                                 anchors.leftMargin: 54
                                                 anchors.right: wifiRowActions.left
@@ -735,6 +763,7 @@ Window {
                                                 spacing: 5
 
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     width: parent.width
                                                     text: modelData.ssid
                                                     color: root.textPrimaryColor
@@ -742,6 +771,7 @@ Window {
                                                     elide: Text.ElideRight
                                                 }
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     width: parent.width
                                                     text: root.securityText(modelData.security) +
                                                           (modelData.saved ? " · Saved" : "") +
@@ -754,12 +784,14 @@ Window {
                                             }
 
                                             Row {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 id: wifiRowActions
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
 
                                                 SmallButton {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     visible: modelData.connected
                                                     width: 116
                                                     height: 52
@@ -768,6 +800,7 @@ Window {
                                                     onClicked: Settings.disconnectWifi()
                                                 }
                                                 SmallButton {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     visible: modelData.saved || modelData.connected
                                                     width: 92
                                                     height: 52
@@ -776,6 +809,7 @@ Window {
                                                     onClicked: Settings.forgetWifi(modelData.ssid)
                                                 }
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     visible: !modelData.connected
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: "Connect"
@@ -789,6 +823,7 @@ Window {
                             }
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 visible: Settings.wifiNetworks.length === 0 && !Settings.wifiScanning
                                 text: "No networks found. Tap Scan to refresh."
@@ -799,6 +834,7 @@ Window {
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 2
                             radius: 1
@@ -806,6 +842,7 @@ Window {
                         }
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 84
 
@@ -826,6 +863,7 @@ Window {
                             }
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.leftMargin: 78
                                 anchors.right: btSwitch.left
@@ -834,6 +872,7 @@ Window {
                                 spacing: 6
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Bluetooth"
                                     color: root.textPrimaryColor
@@ -841,6 +880,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: root.bluetoothSubtitle()
                                     color: root.textMutedColor
@@ -850,6 +890,7 @@ Window {
                             }
 
                             ToggleSwitch {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: btSwitch
                                 anchors.right: parent.right
                                 anchors.rightMargin: 0
@@ -862,16 +903,19 @@ Window {
 
                         // Bluetooth device list
                         Column {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: bluetoothPanel
                             width: parent.width
                             spacing: 12
                             visible: Settings.bluetoothAvailable && Settings.bluetoothEnabled
 
                             Item {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 height: 56
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: Settings.bluetoothScanning ? "Scanning for devices…"
@@ -882,6 +926,7 @@ Window {
                                 }
 
                                 SmallButton {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 120
@@ -899,6 +944,7 @@ Window {
                             }
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: bluetoothDeviceList
                                 width: parent.width
                                 spacing: 0
@@ -914,6 +960,7 @@ Window {
                                         border.width: 0
 
                                         Rectangle {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.bottom: parent.bottom
@@ -929,11 +976,13 @@ Window {
                                         }
 
                                         Item {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.fill: parent
                                             anchors.leftMargin: 14
                                             anchors.rightMargin: 12
 
                                             Image {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 mipmap: true
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -947,6 +996,7 @@ Window {
                                             }
 
                                             Column {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 anchors.left: parent.left
                                                 anchors.leftMargin: 48
                                                 anchors.right: btRowActions.left
@@ -955,6 +1005,7 @@ Window {
                                                 spacing: 5
 
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     width: parent.width
                                                     text: modelData.name
                                                     color: root.textPrimaryColor
@@ -962,6 +1013,7 @@ Window {
                                                     elide: Text.ElideRight
                                                 }
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     width: parent.width
                                                     text: modelData.address + " · " +
                                                           (modelData.connected ? "Connected"
@@ -974,12 +1026,14 @@ Window {
                                             }
 
                                             Row {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 id: btRowActions
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
 
                                                 SmallButton {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     width: 112
                                                     height: 52
                                                     primary: !modelData.connected
@@ -994,6 +1048,7 @@ Window {
                                                     }
                                                 }
                                                 SmallButton {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     visible: modelData.paired
                                                     width: 92
                                                     height: 52
@@ -1008,6 +1063,7 @@ Window {
                             }
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 visible: Settings.bluetoothDevices.length === 0
                                 text: Settings.bluetoothScanning
@@ -1020,6 +1076,7 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             visible: !Settings.wifiAvailable && !Settings.bluetoothAvailable
                             text: "Radio controls are disabled until compatible Wi-Fi or Bluetooth hardware is available."
@@ -1034,10 +1091,12 @@ Window {
                 // Display
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Display"
                         color: root.textPrimaryColor
@@ -1045,6 +1104,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1052,15 +1112,18 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         id: displayInner
                         width: parent.width
                         spacing: 18
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 32
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "Brightness"
@@ -1068,6 +1131,7 @@ Window {
                                 font.pixelSize: 23
                             }
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: Settings.brightness + "%"
@@ -1077,13 +1141,16 @@ Window {
                         }
 
                         Row {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             spacing: 16
 
                             Item {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: 40
                                 height: 64
                                 Image {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     mipmap: true
                                     anchors.centerIn: parent
                                     width: 40
@@ -1139,6 +1206,7 @@ Window {
                                     color: root.borderStrongColor
 
                                     Rectangle {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         width: parent.width * brightnessSlider.shownRatio
                                         height: parent.height
                                         radius: 4
@@ -1160,12 +1228,14 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             text: "Screen timeout"
                             color: root.textPrimaryColor
                             font.pixelSize: 23
                         }
 
                         Grid {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: timeoutGrid
                             width: parent.width
                             columns: 3
@@ -1194,6 +1264,7 @@ Window {
                                     Behavior on border.color { ColorAnimation { duration: 120 } }
 
                                     Text {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         anchors.centerIn: parent
                                         text: label
                                         color: parent.selected ? root.textPrimaryColor : root.textSecondaryColor
@@ -1210,10 +1281,12 @@ Window {
                         // UI scaling: automatic active-display resolution/DPI
                         // scaling with a user multiplier for accessibility/panels.
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 88
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.right: autoDpiSwitch.left
                                 anchors.rightMargin: 16
@@ -1221,6 +1294,7 @@ Window {
                                 spacing: 5
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Automatic DPI scaling"
                                     color: root.textPrimaryColor
@@ -1228,6 +1302,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: {
                                         var w = VixenDisplay.screenWidth
@@ -1244,6 +1319,7 @@ Window {
                                 }
                             }
                             ToggleSwitch {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: autoDpiSwitch
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1253,16 +1329,19 @@ Window {
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 1
                             color: root.dividerColor
                         }
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 32
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "UI scale"
@@ -1270,6 +1349,7 @@ Window {
                                 font.pixelSize: 23
                             }
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: VixenDisplay.uiScalePercent + "%"
@@ -1279,6 +1359,7 @@ Window {
                         }
 
                         Slider {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: uiScaleSlider
                             width: parent.width
                             height: 72
@@ -1306,6 +1387,7 @@ Window {
                                 color: root.borderStrongColor
 
                                 Rectangle {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width * (uiScaleSlider.value - uiScaleSlider.from)
                                                  / Math.max(1, uiScaleSlider.to - uiScaleSlider.from)
                                     height: parent.height
@@ -1330,6 +1412,7 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             text: "Automatic mode follows the active display's resolution and DPI; the scale multiplier applies in both modes (75–125%)."
                             color: root.textMutedColor
@@ -1343,10 +1426,12 @@ Window {
                 // Status bar
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Status bar"
                         color: root.textPrimaryColor
@@ -1354,6 +1439,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1361,15 +1447,18 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         id: statusBarInner
                         width: parent.width
                         spacing: 0
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 104
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.right: statusBarBatterySwitch.left
                                 anchors.rightMargin: 16
@@ -1377,6 +1466,7 @@ Window {
                                 spacing: 5
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Show battery percentage"
                                     color: root.textPrimaryColor
@@ -1384,6 +1474,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Show the battery level number inside the status bar battery icon"
                                     color: root.textMutedColor
@@ -1392,6 +1483,7 @@ Window {
                                 }
                             }
                             ToggleSwitch {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: statusBarBatterySwitch
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1401,16 +1493,19 @@ Window {
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 1
                             color: root.dividerColor
                         }
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 104
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.right: statusBarVolumeSwitch.left
                                 anchors.rightMargin: 16
@@ -1418,6 +1513,7 @@ Window {
                                 spacing: 5
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Show volume indicator"
                                     color: root.textPrimaryColor
@@ -1425,6 +1521,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Show the volume icon and level in the status bar"
                                     color: root.textMutedColor
@@ -1433,6 +1530,7 @@ Window {
                                 }
                             }
                             ToggleSwitch {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: statusBarVolumeSwitch
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1447,10 +1545,12 @@ Window {
                 // Battery
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Battery"
                         color: root.textPrimaryColor
@@ -1458,6 +1558,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1465,6 +1566,7 @@ Window {
                     }
 
                     Item {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         id: batteryInner
                         width: parent.width
                         height: 276
@@ -1472,6 +1574,7 @@ Window {
                         // Vertical battery icon on the left with the percentage
                         // centered inside the fill.
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: batteryVisual
                             x: 12
                             y: 0
@@ -1479,6 +1582,7 @@ Window {
                             height: 276
 
                             Rectangle {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: 0
                                 width: 52
@@ -1488,6 +1592,7 @@ Window {
                             }
 
                             Rectangle {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: batteryBody
                                 x: 0
                                 y: 14
@@ -1499,6 +1604,7 @@ Window {
                                 border.color: root.borderStrongColor
 
                                 Rectangle {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     id: batteryInnerFill
                                     anchors.fill: parent
                                     anchors.margins: 9
@@ -1506,6 +1612,7 @@ Window {
                                     color: root.surfaceLowColor
 
                                     Rectangle {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         id: batteryFill
                                         anchors.left: parent.left
                                         anchors.right: parent.right
@@ -1521,6 +1628,7 @@ Window {
                                 }
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     anchors.centerIn: batteryInnerFill
                                     text: (Settings.batteryPercent >= 0
                                            ? Settings.batteryPercent : "--") + "%"
@@ -1534,6 +1642,7 @@ Window {
                         }
 
                         Grid {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: batteryGrid
                             x: 176
                             y: 28
@@ -1543,34 +1652,40 @@ Window {
                             rowSpacing: 20
 
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Charging status"
                                 value: Settings.batteryStatus !== "" ? Settings.batteryStatus : "--"
                             }
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Technology"
                                 value: Settings.batteryTechnology !== "" ? Settings.batteryTechnology : "--"
                             }
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Temperature"
                                 value: Settings.batteryTempC > 0
                                        ? Settings.batteryTempC.toFixed(1) + " °C" : "--"
                             }
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Voltage"
                                 value: Settings.batteryVoltageV > 0
                                        ? Settings.batteryVoltageV.toFixed(2) + " V" : "--"
                             }
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Current"
                                 value: Math.abs(Settings.batteryCurrentMa) > 0
                                        ? Math.abs(Settings.batteryCurrentMa).toFixed(1) + " mA" : "--"
                             }
                             InfoCell {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: (batteryGrid.width - batteryGrid.columnSpacing) / 2
                                 label: "Power source"
                                 value: Settings.powerSource
@@ -1583,10 +1698,12 @@ Window {
                 // Theme
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Theme"
                         color: root.textPrimaryColor
@@ -1594,6 +1711,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1601,17 +1719,20 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         id: themeInner
                         width: parent.width
                         spacing: 18
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             text: "Accent color"
                             color: root.textMutedColor
                             font.pixelSize: 20
                         }
 
                         Grid {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: accentGrid
                             width: parent.width
                             columns: 3
@@ -1634,6 +1755,7 @@ Window {
                                     property bool selected: root.pendingAccent === name
 
                                     Rectangle {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         y: 2
                                         width: 88
@@ -1646,6 +1768,7 @@ Window {
                                         Behavior on scale { NumberAnimation { duration: 90 } }
 
                                         Text {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.centerIn: parent
                                             visible: parent.parent.selected
                                             text: "\u2713"
@@ -1656,6 +1779,7 @@ Window {
                                     }
 
                                     Text {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         y: 104
                                         text: label
@@ -1673,12 +1797,14 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             text: "Background shade"
                             color: root.textMutedColor
                             font.pixelSize: 20
                         }
 
                         Row {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: bgRow
                             width: parent.width
                             spacing: 12
@@ -1705,6 +1831,7 @@ Window {
                                     Behavior on border.color { ColorAnimation { duration: 120 } }
 
                                     Text {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         anchors.centerIn: parent
                                         text: label
                                         color: name === "light" ? "#17212b" : "#ffffff"
@@ -1720,6 +1847,7 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             visible: root.themeDirty
                             text: "Unsaved theme changes — tap Apply to commit"
@@ -1729,6 +1857,7 @@ Window {
                         }
 
                         SmallButton {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 60
                             text: "Apply theme"
@@ -1747,10 +1876,12 @@ Window {
                 // Wallpaper
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Wallpaper"
                         color: root.textPrimaryColor
@@ -1758,6 +1889,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1765,16 +1897,19 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         spacing: 18
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             text: "Home and lock screen"
                             color: root.textMutedColor
                             font.pixelSize: 20
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: wallpaperPreview
                             width: parent.width
                             height: 170
@@ -1786,6 +1921,7 @@ Window {
                             clip: true
 
                             Image {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 mipmap: true
                                 anchors.fill: parent
                                 visible: root.pendingWallpaper !== "" && root.pendingWallpaper !== "none"
@@ -1816,6 +1952,7 @@ Window {
                                 opacity: 0.94
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     id: previewLabel
                                     anchors.centerIn: parent
                                     text: root.wallpaperLabel()
@@ -1827,6 +1964,7 @@ Window {
                         }
 
                         Flickable {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             id: wallpaperFlick
                             width: parent.width
                             height: 286
@@ -1837,6 +1975,7 @@ Window {
                             boundsBehavior: Flickable.StopAtBounds
 
                             Row {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: wallpaperRow
                                 height: parent.height
                                 spacing: 12
@@ -1858,6 +1997,7 @@ Window {
                                                 ? root.pendingWallpaper === value : false)
 
                                         Rectangle {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             id: wallpaperThumb
                                             width: 176
                                             height: 238
@@ -1871,6 +2011,7 @@ Window {
                                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                                             Image {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 mipmap: true
                                                 anchors.fill: parent
                                                 visible: wallpaperTile.kind === "builtin" || wallpaperTile.kind === "saved"
@@ -1888,6 +2029,7 @@ Window {
                                                 opacity: root.isLight ? 0.35 : 0.22
                                             }
                                             Text {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 anchors.centerIn: parent
                                                 visible: wallpaperTile.kind === "none"
                                                 text: "—"
@@ -1895,6 +2037,7 @@ Window {
                                                 font.pixelSize: 44
                                             }
                                             Text {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 anchors.centerIn: parent
                                                 visible: wallpaperTile.kind === "pick"
                                                 text: "+"
@@ -1902,6 +2045,7 @@ Window {
                                                 font.pixelSize: 60
                                             }
                                             Rectangle {
+                                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                 visible: wallpaperTile.isSelected
                                                 anchors.top: parent.top
                                                 anchors.right: parent.right
@@ -1911,6 +2055,7 @@ Window {
                                                 radius: 16
                                                 color: root.accentColor
                                                 Text {
+                                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                                     anchors.centerIn: parent
                                                     text: "✓"
                                                     color: "#ffffff"
@@ -1920,6 +2065,7 @@ Window {
                                             }
                                         }
                                         Text {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             anchors.top: wallpaperThumb.bottom
                                             anchors.topMargin: 8
                                             width: parent.width
@@ -1945,6 +2091,7 @@ Window {
                         }
 
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             visible: root.wallpaperDirty
                             text: "Unsaved wallpaper changes — tap Apply to commit"
@@ -1954,6 +2101,7 @@ Window {
                         }
 
                         SmallButton {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 60
                             text: "Apply wallpaper"
@@ -1973,10 +2121,12 @@ Window {
                 // Home / Apps screen
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Home / Apps screen"
                         color: root.textPrimaryColor
@@ -1984,6 +2134,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -1991,10 +2142,12 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         spacing: 18
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             visible: Settings.debugDisableAppsScreen
                             width: parent.width
                             height: disableAppsNote.implicitHeight + 28
@@ -2004,6 +2157,7 @@ Window {
                             border.width: 1
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: disableAppsNote
                                 anchors.left: parent.left
                                 anchors.right: parent.right
@@ -2017,10 +2171,12 @@ Window {
                         }
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 34
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "App shortcuts on Home"
@@ -2028,6 +2184,7 @@ Window {
                                 font.pixelSize: 23
                             }
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: Settings.homeShortcutCount
@@ -2037,6 +2194,7 @@ Window {
                             }
                         }
                         Text {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             text: "Maximum number of pinned app shortcuts shown on the Home screen (1–7). Drag the slider to change."
                             color: root.textMutedColor
@@ -2045,10 +2203,12 @@ Window {
                         }
 
                         Item {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 108
 
                             Slider {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 id: shortcutCountSlider
                                 anchors.fill: parent
                                 from: 1
@@ -2076,6 +2236,7 @@ Window {
                                     height: shortcutCountSlider.availableHeight
 
                                     Rectangle {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         id: sliderTrack
                                         y: sliderTrackArea.height / 2 - height / 2 - 10
                                         width: parent.width
@@ -2084,6 +2245,7 @@ Window {
                                         color: root.borderStrongColor
 
                                         Rectangle {
+                                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                             width: parent.width * shortcutCountSlider.ratio
                                             height: parent.height
                                             radius: 8
@@ -2124,6 +2286,7 @@ Window {
                                     border.width: 4
 
                                     Text {
+                                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                         anchors.centerIn: parent
                                         text: Math.round(shortcutCountSlider.value)
                                         color: root.accentColor
@@ -2144,12 +2307,14 @@ Window {
                             Behavior on opacity { NumberAnimation { duration: 90 } }
 
                             Column {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 anchors.left: parent.left
                                 anchors.right: manageAppsChevron.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 4
 
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Manage apps"
                                     color: root.textPrimaryColor
@@ -2157,6 +2322,7 @@ Window {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                     width: parent.width
                                     text: "Placeholder · coming soon"
                                     color: root.textMutedColor
@@ -2165,6 +2331,7 @@ Window {
                                 }
                             }
                             Image {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 mipmap: true
                                 id: manageAppsChevron
                                 anchors.right: parent.right
@@ -2185,12 +2352,14 @@ Window {
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 1
                             color: root.dividerColor
                         }
 
                         SmallButton {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 60
                             text: "Install apps"
@@ -2198,12 +2367,14 @@ Window {
                         }
 
                         Rectangle {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 1
                             color: root.dividerColor
                         }
 
                         SmallButton {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             height: 60
                             text: "Reset layout to default (6 shortcuts)"
@@ -2216,10 +2387,12 @@ Window {
                 // About
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "About"
                         color: root.textPrimaryColor
@@ -2227,6 +2400,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -2234,45 +2408,54 @@ Window {
                     }
 
                     Column {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         spacing: 8
 
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "OS"
                             value: Settings.aboutOsName + " · " + Settings.aboutOsVersion
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "Interface"
                             value: Settings.aboutShellName + " " + Settings.aboutShellVersion
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "Resolution"
                             value: Settings.aboutResolution
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "Refresh rate"
                             value: Settings.aboutRefreshRate
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "Internal storage"
                             value: Settings.aboutInternalStorage
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "External storage (SD card)"
                             value: Settings.aboutExternalStorage
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "CPU"
                             value: Settings.aboutCpu
                         }
                         InfoCell {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             width: parent.width
                             label: "GPU"
                             value: Settings.aboutGpu
@@ -2284,10 +2467,12 @@ Window {
                 // Debug
                 // ----------------------------------------------------------
                 Column {
+                    opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                     width: parent.width
                     spacing: 14
 
                     Text {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         text: "Debug"
                         color: root.textPrimaryColor
@@ -2295,6 +2480,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 2
                         radius: 1
@@ -2302,6 +2488,7 @@ Window {
                     }
 
                     Rectangle {
+                        opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                         width: parent.width
                         height: 88
                         radius: 0
@@ -2311,6 +2498,7 @@ Window {
                         Behavior on scale { NumberAnimation { duration: 90 } }
 
                         Column {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             anchors.left: parent.left
                             anchors.right: debugChevron.left
                             anchors.rightMargin: 12
@@ -2318,6 +2506,7 @@ Window {
                             spacing: 4
 
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 text: "Debug tools"
                                 color: root.textPrimaryColor
@@ -2325,6 +2514,7 @@ Window {
                                 elide: Text.ElideRight
                             }
                             Text {
+                                opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                                 width: parent.width
                                 text: "Hardware test points, XFCE, reboot"
                                 color: root.textMutedColor
@@ -2334,6 +2524,7 @@ Window {
                         }
 
                         Image {
+                            opacity: (flick.contentY, flick.contentHeight, flick.height, flick.width, y, height, width, root.contentCullOpacity(this))
                             mipmap: true
                             id: debugChevron
                             anchors.right: parent.right
